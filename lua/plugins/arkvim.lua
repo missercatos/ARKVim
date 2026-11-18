@@ -11,6 +11,7 @@ local C = {
   constant = "#c2a878",   -- 枚举/常量：柔和琥珀，与注释不同色
   cursorline = "#1f2335", -- 行高亮：浅淡，不压暗语法
   ghost = "#8a94a8",      -- 补全幽灵文本：淡灰（参考注释色深），能看清又不与已输入内容混淆
+  linenr = "#8a94a8",     -- 行号：比 tokyonight 默认 #3b4261 更亮，方便数字+j/k 跳转
 }
 
 return {
@@ -51,6 +52,11 @@ return {
         end
       end,
       on_highlights = function(hl)
+        -- 行号：相对行号（数字 + j/k 跳转）要能快速扫读
+        hl.LineNr = { fg = C.linenr }
+        hl.LineNrAbove = { fg = C.linenr }
+        hl.LineNrBelow = { fg = C.linenr }
+
         if not rich then
           return
         end
