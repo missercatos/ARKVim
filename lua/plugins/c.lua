@@ -70,7 +70,7 @@ return {
             "--clang-tidy",
             "--header-insertion=iwyu",
             "--completion-style=detailed",
-            "--function-arg-placeholders",
+            "--function-arg-placeholders=0", -- 不插入参数类型模板，只补 函数名()；参数说明看 signature help
             "--fallback-style=llvm",
             "--limit-results=500",
           },
