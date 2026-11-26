@@ -5,8 +5,8 @@
 --   IntelliJ 那样一眼可见；但不移动真实光标，离开括号或无配对时立即消失。
 --   配色：
 --     真实光标 = 光标底色 + 光标文字色（括号可见）
---     配对括号 = 括号原本颜色的暗色版本当底色 + 光标色当文字色
---   这样既保留了括号的色相，也不会变成一整块死白色，字符始终看得清。
+--     配对括号 = 括号原本的颜色当底色 + 光标文字色当字符色（加粗）
+--   这样配对括号本身够亮、色相保留，字符也有足够对比度。
 --
 -- 做法：
 --   CursorMoved / CursorMovedI 时用 searchpairpos() 找到配对，用 extmark
@@ -17,7 +17,6 @@ local M = {}
 local NS = vim.api.nvim_create_namespace("arkvim_bracket_cursor")
 local HL = "ArkMatchBracket"
 local FALLBACK_BG = 0xc2a878 -- 没有彩虹括号时的兜底底色（琥珀色）
-local BG_DARKEN = 0.45 -- 括号底色按此比例调暗，保证光标色字符有足够对比度
 
 -- 参与配对的括号；方向由光标处字符是否为左括号决定
 local PAIRS = {
@@ -37,17 +36,17 @@ local function hl_fg(name)
   return ok and hl and hl.fg or nil
 end
 
---- 真实光标块的底色（Cursor 的 bg；reverse 时取 Normal 的 fg）
-local function cursor_block_color()
+--- 真实光标里的文字颜色（Cursor 的 fg；reverse 时取 Normal 的 bg）
+local function cursor_text_color()
   local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = "Cursor", link = false })
   if not ok or not hl then
-    return 0xe3e2e4
+    return 0x16161e
   end
   if hl.reverse then
     local nok, normal = pcall(vim.api.nvim_get_hl, 0, { name = "Normal", link = false })
-    return nok and normal and normal.fg or 0xe3e2e4
+    return nok and normal and normal.bg or 0x16161e
   end
-  return hl.bg or 0xe3e2e4
+  return hl.fg or 0x16161e
 end
 
 --- 匹配括号当前显示的颜色：优先彩虹括号的 extmark，其次 treesitter 括号色
@@ -82,24 +81,11 @@ local function bracket_color(buf, row, col)
   return nil
 end
 
---- 把颜色按比例调暗（保留色相，避免整块太亮）
----@param color integer
----@param factor number
-local function darken(color, factor)
-  local r = math.floor(color / 65536) % 256
-  local g = math.floor(color / 256) % 256
-  local b = color % 256
-  r = math.floor(r * factor + 0.5)
-  g = math.floor(g * factor + 0.5)
-  b = math.floor(b * factor + 0.5)
-  return r * 65536 + g * 256 + b
-end
-
 local function apply_hl(bg)
-  local base = bg or hl_fg("Constant") or FALLBACK_BG
   vim.api.nvim_set_hl(0, HL, {
-    fg = cursor_block_color(), -- 括号字符 = 光标色
-    bg = darken(base, BG_DARKEN), -- 底色 = 括号颜色的暗色版本，避免整块死白
+    fg = cursor_text_color(), -- 括号字符 = 光标里的文字色（深色，亮底上清晰）
+    bg = bg or hl_fg("Constant") or FALLBACK_BG,
+    bold = true,
   })
 end
 
