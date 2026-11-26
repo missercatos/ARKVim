@@ -420,6 +420,14 @@ map("n", "<leader>Xh", function()
   require("arkvim.hints").open()
 end, { desc = "Capability hub" })
 
+-- Alt+j/k：交给 vim-visual-multi 加光标；LazyVim 原来的整行上下移动改到 Alt+Shift+j/k
+pcall(vim.keymap.del, "n", "<A-j>")
+pcall(vim.keymap.del, "n", "<A-k>")
+map("n", "<A-j>", "<Plug>(VM-Add-Cursor-Down)", { desc = "加光标（下）", silent = true, nowait = true })
+map("n", "<A-k>", "<Plug>(VM-Add-Cursor-Up)", { desc = "加光标（上）", silent = true, nowait = true })
+map("n", "<A-J>", "<cmd>execute 'move .+' . v:count1<cr>==", { desc = "Move Down" })
+map("n", "<A-K>", "<cmd>execute 'move .-' . (v:count1 + 1)<cr>==", { desc = "Move Up" })
+
 -- which-key group registrations for new keymaps (v3 API: add + group)
 local ok_wk, wk = pcall(require, "which-key")
 if ok_wk then
