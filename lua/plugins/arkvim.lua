@@ -5,13 +5,13 @@ local cava = require("arkvim.cava-theme").read_cava_colors()
 -- 非富终端一律走 tokyonight 保底：不透明背景、原厂语法色。
 local rich = terminal.rich()
 
--- 仅富终端生效的语法色
+-- 颜色：注释/行号在所有终端生效，其余仅富终端生效
 local C = {
-  comment = "#7a8499",    -- 注释：柔和灰蓝，与关键字/正文明显区分
+  comment = "#bcc2ce",    -- 注释：浅灰，透明/深色背景下清楚，但不抢正文
   constant = "#c2a878",   -- 枚举/常量：柔和琥珀，与注释不同色
   cursorline = "#1f2335", -- 行高亮：浅淡，不压暗语法
   ghost = "#8a94a8",      -- 补全幽灵文本：淡灰（参考注释色深），能看清又不与已输入内容混淆
-  linenr = "#8a94a8",     -- 行号：比 tokyonight 默认 #3b4261 更亮，方便数字+j/k 跳转
+  linenr = "#c8ceda",     -- 行号：浅灰，比正文白稍暗，数字+j/k 跳转时清楚
 }
 
 return {
@@ -56,13 +56,14 @@ return {
         hl.LineNr = { fg = C.linenr }
         hl.LineNrAbove = { fg = C.linenr }
         hl.LineNrBelow = { fg = C.linenr }
+        -- 注释：所有终端都统一成可读的浅灰（非富终端也不再用 tokyonight 的深灰）
+        hl.Comment = { fg = C.comment }
 
         if not rich then
           return
         end
 
-        -- 语法色：注释与枚举/常量改成不同颜色，且都不太鲜艳
-        hl.Comment = { fg = C.comment }
+        -- 语法色：枚举/常量改成不同颜色，且都不太鲜艳
         hl.Constant = { fg = C.constant }
         hl["@constant"] = { fg = C.constant }
         hl["@constant.builtin"] = { fg = C.constant }
