@@ -3,17 +3,21 @@
 -- 需求：
 --   光标停在括号上时，与之配对的另一个括号也用「光标块」覆盖，像 VSCode /
 --   IntelliJ 那样一眼可见；但不移动真实光标，离开括号或无配对时立即消失。
+--   配色：
+--     真实光标 = 光标底色 + 光标文字色（括号可见）
+--     配对括号 = 括号原本颜色的暗色版本当底色 + 光标色当文字色
+--   这样既保留了括号的色相，也不会变成一整块死白色，字符始终看得清。
 --
 -- 做法：
 --   CursorMoved / CursorMovedI 时用 searchpairpos() 找到配对，用 extmark
---   覆盖那个字符。extmark 优先级高于 rainbow-delimiters / treesitter，
---   所以不会被彩虹括号本身的颜色盖住。高亮组链接到 Cursor，颜色与真实
---   光标一致（随配色方案自动变化）。
+--   覆盖那个字符。extmark 优先级高于 rainbow-delimiters / treesitter。
 
 local M = {}
 
 local NS = vim.api.nvim_create_namespace("arkvim_bracket_cursor")
 local HL = "ArkMatchBracket"
+local FALLBACK_BG = 0xc2a878 -- 没有彩虹括号时的兜底底色（琥珀色）
+local BG_DARKEN = 0.45 -- 括号底色按此比例调暗，保证光标色字符有足够对比度
 
 -- 参与配对的括号；方向由光标处字符是否为左括号决定
 local PAIRS = {
@@ -25,9 +29,82 @@ local PAIRS = {
   ["}"] = { open = "{", close = "}" },
 }
 
+local function hl_fg(name)
+  if not name or name == "" then
+    return nil
+  end
+  local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = name, link = false })
+  return ok and hl and hl.fg or nil
+end
+
+--- 真实光标块的底色（Cursor 的 bg；reverse 时取 Normal 的 fg）
+local function cursor_block_color()
+  local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = "Cursor", link = false })
+  if not ok or not hl then
+    return 0xe3e2e4
+  end
+  if hl.reverse then
+    local nok, normal = pcall(vim.api.nvim_get_hl, 0, { name = "Normal", link = false })
+    return nok and normal and normal.fg or 0xe3e2e4
+  end
+  return hl.bg or 0xe3e2e4
+end
+
+--- 匹配括号当前显示的颜色：优先彩虹括号的 extmark，其次 treesitter 括号色
+---@param buf integer
+---@param row integer 0-based
+---@param col integer 0-based
+local function bracket_color(buf, row, col)
+  local ok, info = pcall(vim.inspect_pos, buf, row, col)
+  if not ok or type(info) ~= "table" then
+    return nil
+  end
+
+  for _, extmark in ipairs(info.extmarks or {}) do
+    local group = extmark.opts and extmark.opts.hl_group
+    if type(group) == "string" and group:match("^RainbowDelimiter") then
+      local fg = hl_fg(group)
+      if fg then
+        return fg
+      end
+    end
+  end
+
+  for _, ts in ipairs(info.treesitter or {}) do
+    if ts.capture == "punctuation.bracket" then
+      local fg = hl_fg(ts.hl_group) or hl_fg(ts.hl_group_link)
+      if fg then
+        return fg
+      end
+    end
+  end
+
+  return nil
+end
+
+--- 把颜色按比例调暗（保留色相，避免整块太亮）
+---@param color integer
+---@param factor number
+local function darken(color, factor)
+  local r = math.floor(color / 65536) % 256
+  local g = math.floor(color / 256) % 256
+  local b = color % 256
+  r = math.floor(r * factor + 0.5)
+  g = math.floor(g * factor + 0.5)
+  b = math.floor(b * factor + 0.5)
+  return r * 65536 + g * 256 + b
+end
+
+local function apply_hl(bg)
+  local base = bg or hl_fg("Constant") or FALLBACK_BG
+  vim.api.nvim_set_hl(0, HL, {
+    fg = cursor_block_color(), -- 括号字符 = 光标色
+    bg = darken(base, BG_DARKEN), -- 底色 = 括号颜色的暗色版本，避免整块死白
+  })
+end
+
 local function set_hl()
-  -- 链接到 Cursor：颜色/反显与真实光标完全一致，配色切换时自动跟随
-  vim.api.nvim_set_hl(0, HL, { link = "Cursor" })
+  apply_hl(nil)
 end
 
 --- 是否位于字符串/注释里（用 treesitter 判断；没有 parser 时不阻止）
@@ -91,6 +168,9 @@ local function update()
     return
   end
 
+  -- 用匹配括号原本的颜色做底色，光标色做文字色（与真实光标反着来）
+  apply_hl(bracket_color(buf, mrow, mcol))
+
   vim.api.nvim_buf_set_extmark(buf, NS, mrow, mcol, {
     end_col = mcol + 1,
     hl_group = HL,
@@ -136,10 +216,13 @@ function M.setup()
     end,
   })
 
-  -- 配色方案切换后重新链接高亮组
+  -- 配色方案切换后重新计算（彩虹括号的颜色也会变）
   vim.api.nvim_create_autocmd("ColorScheme", {
     group = grp,
-    callback = set_hl,
+    callback = function()
+      set_hl()
+      schedule_update()
+    end,
   })
 end
 
