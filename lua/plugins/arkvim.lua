@@ -12,6 +12,7 @@ local C = {
   cursorline = "#1f2335", -- 行高亮：浅淡，不压暗语法
   ghost = "#8a94a8",      -- 补全幽灵文本：淡灰（参考注释色深），能看清又不与已输入内容混淆
   linenr = "#b8c0cc",     -- 行号：偏灰的浅色，比正文白暗，数字+j/k 跳转时清楚
+  unused = "#96a1b8",     -- 未使用的 import/include：比注释更冷、更暗一点，但仍可读
 }
 
 return {
@@ -58,6 +59,8 @@ return {
         hl.LineNrBelow = { fg = C.linenr }
         -- 注释：所有终端都统一成可读的浅灰（非富终端也不再用 tokyonight 的深灰）
         hl.Comment = { fg = C.comment }
+        -- 未使用的 import/include：保留“被弱化”的语义，但不再黑到看不清
+        hl.DiagnosticUnnecessary = { fg = C.unused }
 
         if not rich then
           return
