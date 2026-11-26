@@ -52,6 +52,8 @@ require("arkvim.hints").setup() -- 内部会 require arkvim.project + arkvim.cap
 require("arkvim.elisp").setup()
 -- 匹配括号上的“第二光标”块（只注册 autocmd，几乎无启动开销）
 require("arkvim.bracket_cursor").setup()
+-- 函数体内不同变量使用不同淡色（基于 LSP semantic tokens）
+require("arkvim.variable_colors").setup()
 
 -- 仅注册键位的模块延迟到 VeryLazy，省启动时间（VeryLazy 紧随启动后触发）
 vim.api.nvim_create_autocmd("User", {
