@@ -116,70 +116,12 @@ local function clear(buf)
   end
 end
 
--- 闪烁状态：像真实光标一样，亮 500ms / 灭 500ms
-local BLINK_MS = 500
-local blink = {
-  buf = nil,
-  row = nil,
-  col = nil,
-  on = false,
-  timer = nil,
-}
-
-local function render_mark(on)
-  if not blink.buf or not vim.api.nvim_buf_is_valid(blink.buf) then
-    return
-  end
-  clear(blink.buf)
-  if on then
-    vim.api.nvim_buf_set_extmark(blink.buf, NS, blink.row, blink.col, {
-      end_col = blink.col + 1,
-      hl_group = HL,
-      priority = 1000, -- 盖住 rainbow-delimiters 的 extmark
-    })
-  end
-end
-
-local function stop_blink()
-  if blink.timer then
-    blink.timer:stop()
-    blink.timer:close()
-    blink.timer = nil
-  end
-  if blink.buf then
-    clear(blink.buf)
-  end
-  blink.buf, blink.row, blink.col, blink.on = nil, nil, nil, false
-end
-
-local function start_blink(buf, row, col)
-  stop_blink()
-  blink.buf, blink.row, blink.col = buf, row, col
-  blink.on = true
-  render_mark(true)
-
-  local timer = (vim.uv or vim.loop).new_timer()
-  blink.timer = timer
-  timer:start(
-    BLINK_MS,
-    BLINK_MS,
-    vim.schedule_wrap(function()
-      if not blink.buf or not vim.api.nvim_buf_is_valid(blink.buf) then
-        stop_blink()
-        return
-      end
-      blink.on = not blink.on
-      render_mark(blink.on)
-    end)
-  )
-end
-
 local function update()
   local buf = vim.api.nvim_get_current_buf()
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  stop_blink()
+  clear(buf)
 
   -- 终端、prompt、quickfix 等 buffer 不处理
   if vim.bo[buf].buftype ~= "" then
@@ -212,9 +154,14 @@ local function update()
     return
   end
 
-  -- 用匹配括号原本的颜色做底色，光标文字色做字符色
+  -- 用匹配括号原本的颜色做底色，光标文字色做字符色（常亮，不闪烁）
   apply_hl(bracket_color(buf, mrow, mcol))
-  start_blink(buf, mrow, mcol)
+
+  vim.api.nvim_buf_set_extmark(buf, NS, mrow, mcol, {
+    end_col = mcol + 1,
+    hl_group = HL,
+    priority = 1000, -- 盖住 rainbow-delimiters 的 extmark
+  })
 end
 
 -- 合并同一轮事件里的多次 CursorMoved，避免重复计算
@@ -247,20 +194,12 @@ function M.setup()
     callback = schedule_update,
   })
 
-  -- 离开窗口/缓冲区时立即停掉闪烁并清掉
+  -- 离开窗口/缓冲区时立即清掉
   vim.api.nvim_create_autocmd({ "WinLeave", "BufLeave" }, {
     group = grp,
-    callback = stop_blink,
-  })
-
-  -- 失焦时停止，回来时重新计算
-  vim.api.nvim_create_autocmd("FocusLost", {
-    group = grp,
-    callback = stop_blink,
-  })
-  vim.api.nvim_create_autocmd("FocusGained", {
-    group = grp,
-    callback = schedule_update,
+    callback = function()
+      clear(vim.api.nvim_get_current_buf())
+    end,
   })
 
   -- 配色方案切换后重新计算（彩虹括号的颜色也会变）

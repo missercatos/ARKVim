@@ -6,6 +6,16 @@ if vim.env.DISPLAY == nil and vim.env.WAYLAND_DISPLAY == nil then
   vim.o.termguicolors = false
 end
 
+-- 真实光标闪烁（配对括号的标记保持常亮，见 arkvim/bracket_cursor.lua）
+-- 终端（kitty）还需要 cursor_blink_interval / cursor_stop_blinking_after 配合。
+local BLINK_CURSOR = table.concat({
+  "n-v-c-sm:block-blinkon500-blinkoff500-blinkwait500",
+  "i-ci-ve:ver25-blinkon500-blinkoff500-blinkwait500",
+  "r-cr-o:hor20-blinkon500-blinkoff500-blinkwait500",
+  "t:block-blinkon500-blinkoff500-TermCursor",
+}, ",")
+vim.opt.guicursor = BLINK_CURSOR
+
 -- Expose Mason's bin dir early: LazyVim's treesitter build auto-installs the
 -- `tree-sitter` CLI through Mason at startup. If Mason's bin is not yet on
 -- `PATH`, that install races with Mason's own config and repeatedly fails
@@ -35,7 +45,7 @@ if vim.g.tactical then
   vim.opt.laststatus = 2
   vim.opt.statusline = "%!v:lua.require('arkvim.tactical').stl()"
   -- 显眼块状光标
-  vim.opt.guicursor = "n-v-c-i:block"
+  vim.opt.guicursor = "n-v-c-i:block-blinkon500-blinkoff500-blinkwait500"
   -- bufferline 关闭后的缓冲区切换补位
   vim.keymap.set("n", "<S-h>", ":bprevious<CR>", { desc = "Prev Buffer" })
   vim.keymap.set("n", "<S-l>", ":bnext<CR>", { desc = "Next Buffer" })
@@ -54,7 +64,7 @@ if vim.g.tactical then
       vim.opt.cursorcolumn = true -- 十字准星（启动流程中可能被恢复逻辑覆盖）
       vim.opt.laststatus = 2
       vim.opt.winbar = "" -- 去 winbar 装饰
-      vim.opt.guicursor = "n-v-c-i:block"
+      vim.opt.guicursor = "n-v-c-i:block-blinkon500-blinkoff500-blinkwait500"
       -- 应用战术科学配色（覆盖晚于 colorscheme 应用的任何高亮）
       require("arkvim.tactical").apply()
     end,
