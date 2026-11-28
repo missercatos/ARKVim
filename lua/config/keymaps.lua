@@ -153,9 +153,14 @@ local function open_external_terminal(dir)
 end
 
 -- 在下方打开终端（当前文件所在目录）
+-- 使用独立的 bash + 极简 prompt（不带 starship / fastfetch），不影响全局 fish/bash。
 map("n", "<leader>ft", function()
   local dir = vim.fn.expand("%:p:h")
-  Snacks.terminal(nil, {
+  local rc = vim.fn.stdpath("config") .. "/lua/arkvim/simple_bashrc.sh"
+  local cmd = vim.fn.executable("bash") == 1
+      and { "bash", "--noprofile", "--rcfile", rc, "-i" }
+    or nil
+  Snacks.terminal(cmd, {
     cwd = dir,
     win = {
       position = "bottom",
