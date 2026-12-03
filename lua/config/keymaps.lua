@@ -273,6 +273,12 @@ local function compile_cmd(file, dir)
     end
     return "echo '错误: 未找到仓颉工具链 (cjpm/cjc)，请先安装 Cangjie SDK'"
   end
+  if ext == "py" then
+    if vim.fn.executable("python3") == 1 then
+      return string.format("python3 -u %s", vim.fn.shellescape(file))
+    end
+    return "echo '错误: 未找到 python3'"
+  end
   if ext == "html" then
     require("arkvim.os").open(file)
     vim.notify("浏览器中打开: " .. file)
