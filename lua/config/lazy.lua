@@ -54,6 +54,8 @@ require("arkvim.elisp").setup()
 require("arkvim.bracket_cursor").setup()
 -- 函数体内不同变量使用不同淡色（基于 LSP semantic tokens）
 require("arkvim.variable_colors").setup()
+-- LaTeX：tex 文件里的编译键、保存自动编译、浏览器打开 PDF
+require("arkvim.latex").setup()
 
 -- 仅注册键位的模块延迟到 VeryLazy，省启动时间（VeryLazy 紧随启动后触发）
 vim.api.nvim_create_autocmd("User", {
