@@ -6,6 +6,10 @@ if vim.env.DISPLAY == nil and vim.env.WAYLAND_DISPLAY == nil then
   vim.o.termguicolors = false
 end
 
+-- Esc 立刻生效（默认 50ms 会把终端里 bash 的 vi 普通模式切换拖慢半拍）
+-- 只影响转义序列/键码的等待，不影响 leader 键的超时（那是 timeoutlen）。
+vim.opt.ttimeoutlen = 10
+
 -- 真实光标闪烁（配对括号的标记保持常亮，见 arkvim/bracket_cursor.lua）
 -- 终端（kitty）还需要 cursor_blink_interval / cursor_stop_blinking_after 配合。
 local BLINK_CURSOR = table.concat({

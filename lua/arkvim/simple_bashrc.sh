@@ -28,6 +28,14 @@ HISTSIZE=5000
 HISTFILESIZE=10000
 HISTCONTROL=ignoreboth   # 不记录重复命令和以空格开头的命令
 
+# ── 关键：Esc 立刻生效 ──
+# readline 默认 keyseq-timeout=500ms，会把单个 Esc 当成转义序列的
+# 开头而等半秒。vi 模式里这就是「按 Esc 要愣一下才进普通模式」的元凶。
+if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3))); then
+  bind 'set keyseq-timeout 1' 2>/dev/null
+fi
+stty time 0 2>/dev/null   # 终端层也不要额外等待 Esc
+
 # 只给 ls 上色，不改 prompt
 alias ls='ls --color=auto'
 
@@ -62,16 +70,28 @@ if [[ $_ble_dir ]]; then
   source -- "$_ble_dir/ble.sh"
 
   # —— 自动补全（灰色内联建议）——
-  bleopt complete_auto_complete=1        # 边打字边显示灰色建议
+  # complete_auto_delay：停手 100ms 才计算建议。默认 1ms 等于每敲一个键
+  # 都跑一遍补全（还会扫描 PATH），打字一快就发黏。100ms 后打字很轻，
+  # 一停顿建议就出来。
+  bleopt complete_auto_delay=100
+  bleopt complete_auto_complete=1        # 显示灰色建议
   bleopt complete_menu_complete=1        # Tab = 菜单补全（列出候选并循环）
   bleopt complete_menu_filter=1          # 菜单打开时继续输入可过滤候选
   ble-face -s auto_complete fg=244       # 建议文字颜色：灰色
+
+  # —— 性能：砍掉每键都要 stat/查类型的装饰性高亮 ——
+  bleopt highlight_filename=             # 不再对路径做 stat 判定
+  bleopt highlight_variable=             # 不再判断变量类型
+  bleopt prompt_eol_mark=''              # 不画行尾的 [ble: EOF] 标记
+  # 如果还想更快，把语法着色也关掉（会少一遍整行重绘）：
+  # bleopt highlight_syntax=
 
   # —— vi 模式：Esc 普通模式，i / a 插入模式 ——
   bleopt default_keymap=vi
 
   # keymap_vi 是懒加载模块，相关选项要等它加载后再设置
   function arkvim/blesh-vimode {
+    bind 'set keyseq-timeout 1' 2>/dev/null   # vi 模式下 Esc 也零延迟
     bleopt keymap_vi_mode_show=1         # 显示 -- INSERT -- / -- NORMAL -- 模式行
     bleopt keymap_vi_mode_name_insert=INSERT
     bleopt keymap_vi_mode_string_nmap=$'\e[1m-- NORMAL --\e[m'
