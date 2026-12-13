@@ -6,6 +6,11 @@ return {
     "saghen/blink.cmp",
     optional = true,
     opts = {
+      keymap = {
+        -- 菜单可见时 Tab 直接接受当前项；没有菜单时继续走 snippet/Tab 原逻辑
+        ["<Tab>"] = { "select_and_accept", "snippet_forward", "fallback" },
+        ["<CR>"] = { "select_and_accept", "fallback" },
+      },
       sources = {
         providers = {
           lsp = {
