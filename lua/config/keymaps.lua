@@ -207,7 +207,7 @@ local function compile_cmd(file, dir)
     if cpp then
       local out = base .. sys.exe_suffix()
       local run = sys.is_win and (".\\" .. out) or ("./" .. base)
-      return string.format("%s -std=c++17 -Wall -o %s %s && %s", cpp,
+      return string.format("%s -std=c++23 -Wall -o %s %s && %s", cpp,
         vim.fn.shellescape(out), vim.fn.shellescape(file), vim.fn.shellescape(run))
     end
     return "echo '错误: 未找到 C++ 编译器 (g++/clang++)'"

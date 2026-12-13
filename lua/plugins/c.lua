@@ -75,8 +75,26 @@ return {
             "--limit-results=500",
           },
           before_init = function(params, config)
+            local flags = fallback_include_flags(config.root_dir)
+            -- 没有 compile_commands.json 时，C++ 默认用 C++23（<print>/std::println 等）
+            local ft = vim.bo.filetype
+            local ext = (vim.fn.expand("%:e") or ""):lower()
+            local cpp_ext = {
+              cpp = true,
+              cxx = true,
+              cc = true,
+              ["c++"] = true,
+              hpp = true,
+              hh = true,
+              hxx = true,
+              ["h++"] = true,
+              ipp = true,
+            }
+            if ft == "cpp" or ft == "cuda" or ft == "objcpp" or cpp_ext[ext] then
+              flags[#flags + 1] = "-std=c++23"
+            end
             params.initializationOptions = params.initializationOptions or {}
-            params.initializationOptions.fallbackFlags = fallback_include_flags(config.root_dir)
+            params.initializationOptions.fallbackFlags = flags
           end,
         },
       },
