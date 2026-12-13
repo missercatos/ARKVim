@@ -5,10 +5,24 @@ return {
   {
     "saghen/blink.cmp",
     optional = true,
+    init = function()
+      -- 预加载补全引擎：避免第一次进入 insert 后才开始加载，
+      -- 导致刚输入几个字符时补全菜单还没就绪。
+      vim.api.nvim_create_autocmd("User", {
+        pattern = "VeryLazy",
+        once = true,
+        callback = function()
+          pcall(function()
+            require("lazy").load({ plugins = { "blink.cmp" } })
+          end)
+        end,
+      })
+    end,
     opts = {
       keymap = {
-        -- 菜单可见时 Tab 直接接受当前项；没有菜单时继续走 snippet/Tab 原逻辑
-        ["<Tab>"] = { "select_and_accept", "snippet_forward", "fallback" },
+        -- Tab 只切换候选，不直接接受；Enter 接受当前项
+        ["<Tab>"] = { "select_next", "snippet_forward", "fallback" },
+        ["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
         ["<CR>"] = { "select_and_accept", "fallback" },
       },
       sources = {
@@ -58,7 +72,7 @@ return {
         },
         list = {
           max_items = 200,
-          selection = { preselect = true, auto_insert = true },
+          selection = { preselect = true, auto_insert = false },
         },
         -- 退格/关键字/触发字符时都重新弹补全；不在进入插入模式时强行弹出
         trigger = {
