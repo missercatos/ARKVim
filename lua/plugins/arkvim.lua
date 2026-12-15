@@ -118,6 +118,8 @@ return {
 
       opts.image = vim.tbl_deep_extend("force", opts.image or {}, {
         enabled = true,
+        -- 不在编辑时把 LaTeX/Markdown 数学公式实时渲染成最终样式，避免遮住源码
+        math = { enabled = false },
       })
       opts.dashboard = vim.tbl_deep_extend("force", opts.dashboard or {}, {
         sections = {
