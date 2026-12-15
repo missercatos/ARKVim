@@ -54,6 +54,8 @@ require("arkvim.elisp").setup()
 require("arkvim.bracket_cursor").setup()
 -- 函数体内不同变量使用不同淡色（基于 LSP semantic tokens）
 require("arkvim.variable_colors").setup()
+-- 源码内联提示：LaTeX 命令符号/中文说明，C 标准库头文件/函数说明
+require("arkvim.inline_hints").setup()
 -- LaTeX：tex 文件里的编译键、保存自动编译、右侧内嵌 PDF 预览
 require("arkvim.latex").setup()
 
