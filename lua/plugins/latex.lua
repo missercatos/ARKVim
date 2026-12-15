@@ -46,9 +46,8 @@ return {
         continuous = 0,
         callback = 0,
       }
-      vim.g.vimtex_view_method = "general"
-      vim.g.vimtex_view_general_viewer = "firefox"
-      vim.g.vimtex_view_general_options = "--new-tab @pdf"
+      -- 由 arkvim.latex_preview 负责内嵌预览，禁用 vimtex 自带的外部查看器
+      vim.g.vimtex_view_enabled = 0
       vim.g.vimtex_complete_enabled = 1
       vim.g.vimtex_syntax_enabled = 1
       vim.g.vimtex_indent_enabled = 1
