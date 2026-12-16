@@ -30,10 +30,17 @@ return {
           lsp = {
             -- clangd 会在 label 前加 include 指示符（" " 或 "•"），
             -- 菜单里显示成 " NEWOEDER" 很怪，这里去掉；filterText 仍然正确。
-            transform_items = function(_, items)
+            transform_items = function(ctx, items)
               for _, item in ipairs(items) do
                 if item.client_name == "clangd" and type(item.label) == "string" then
                   item.label = item.label:gsub("^[ •]", "")
+                end
+              end
+              local ft = ctx.bufnr and vim.bo[ctx.bufnr].filetype or ""
+              if ft == "tex" or ft == "plaintex" then
+                local ok, latex_completion = pcall(require, "arkvim.latex_completion")
+                if ok then
+                  items = latex_completion.augment(ctx, items)
                 end
               end
               return items

@@ -27,6 +27,11 @@ return {
               build = { onSave = false },
               chktex = { onOpenAndSave = false },
               latexFormatter = "latexindent",
+              completion = {
+                -- 默认 fuzzy 会把大量无关内置命令排进前 50 个结果，导致宏包/自定义命令找不到；
+                -- 改成前缀匹配后 \binom、\tikz、\uline、\reduline 等都能正常被补全。
+                matcher = "prefix-ignore-case",
+              },
             },
           },
         },
