@@ -85,15 +85,8 @@ return {
           end,
           "fallback",
         },
-        ["<CR>"] = {
-          function(cmp)
-            if cmp.is_menu_visible() then
-              return cmp.select_and_accept()
-            end
-            return false
-          end,
-          "fallback",
-        },
+        -- 保持 blink 原生的接受逻辑（菜单或 ghost text 可见时都能接受）
+        ["<CR>"] = { "select_and_accept", "fallback" },
       },
       sources = {
         providers = {
