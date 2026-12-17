@@ -1,6 +1,28 @@
 -- 补全细节增强（blink.cmp）
 -- 目标：菜单里能看到函数签名/来源、自动文档、签名帮助、幽灵文本；
 -- 同时保持 LSP 为首选来源，避免补全列表被 buffer 词淹没。
+
+-- 补全菜单的 j/k 导航模式状态：
+-- 菜单打开时按 Tab 激活，之后 j/k 上下选择；未激活时 j/k 正常输入字母。
+local nav = { active = false, buf = nil, row = nil, col = nil }
+local function nav_activate()
+  local cur = vim.api.nvim_win_get_cursor(0)
+  nav.active = true
+  nav.buf = vim.api.nvim_get_current_buf()
+  nav.row = cur[1]
+  nav.col = cur[2]
+end
+local function nav_valid(cmp)
+  if not nav.active or not cmp.is_menu_visible() then
+    return false
+  end
+  local cur = vim.api.nvim_win_get_cursor(0)
+  return vim.api.nvim_get_current_buf() == nav.buf and cur[1] == nav.row and cur[2] == nav.col
+end
+local function nav_reset()
+  nav.active = false
+end
+
 return {
   {
     "saghen/blink.cmp",
@@ -17,13 +39,61 @@ return {
           end)
         end,
       })
+      -- 离开插入模式 / 输入内容 / 菜单关闭时退出 j/k 导航模式
+      local grp = vim.api.nvim_create_augroup("arkvim_blink_nav", { clear = true })
+      vim.api.nvim_create_autocmd({ "TextChangedI", "CursorMovedI", "InsertLeave" }, {
+        group = grp,
+        callback = nav_reset,
+      })
+      vim.api.nvim_create_autocmd("User", {
+        group = grp,
+        pattern = "BlinkCmpHide",
+        callback = nav_reset,
+      })
     end,
     opts = {
       keymap = {
-        -- Tab 只切换候选，不直接接受；Enter 接受当前项
-        ["<Tab>"] = { "select_next", "snippet_forward", "fallback" },
-        ["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
-        ["<CR>"] = { "select_and_accept", "fallback" },
+        -- 补全菜单打开时按 Tab 进入候选导航，再用 j/k 上下选择；Enter 接受。
+        -- 未进入导航模式时 j/k 仍然正常输入字母。
+        ["<Tab>"] = {
+          function(cmp)
+            if cmp.is_menu_visible() then
+              nav_activate()
+              return true
+            end
+            return false
+          end,
+          "snippet_forward",
+          "fallback",
+        },
+        ["<S-Tab>"] = { "snippet_backward", "fallback" },
+        ["j"] = {
+          function(cmp)
+            if not nav_valid(cmp) then
+              return false
+            end
+            return cmp.select_next()
+          end,
+          "fallback",
+        },
+        ["k"] = {
+          function(cmp)
+            if not nav_valid(cmp) then
+              return false
+            end
+            return cmp.select_prev()
+          end,
+          "fallback",
+        },
+        ["<CR>"] = {
+          function(cmp)
+            if cmp.is_menu_visible() then
+              return cmp.select_and_accept()
+            end
+            return false
+          end,
+          "fallback",
+        },
       },
       sources = {
         providers = {
