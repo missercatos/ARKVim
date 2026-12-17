@@ -387,6 +387,12 @@ function M.augment(ctx, items)
       kind = 3, -- Function，与 texlab 的命令 kind 保持一致
       detail = type(detail) == "string" and detail or nil,
       sortText = "0",
+      -- 手动构造的 LSP 项需要补齐 blink 元数据，否则 ghost_text 预览会因
+      -- cursor_column 为 nil 在 compensate_for_cursor_movement 里报错。
+      cursor_column = end_col,
+      score_offset = 0,
+      source_id = "lsp",
+      source_name = "LSP",
       textEdit = {
         range = {
           start = { line = row0, character = start_col },
