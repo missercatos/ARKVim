@@ -446,6 +446,15 @@ function M.setup()
     latex_preview().close()
   end, { desc = "关闭 LaTeX 内嵌 PDF 预览" })
 
+  vim.api.nvim_create_user_command("ArkLatexPage", function(args)
+    local page = tonumber(args.args)
+    if not page then
+      vim.notify("用法: :ArkLatexPage <页码>", vim.log.levels.WARN, { title = "LaTeX" })
+      return
+    end
+    latex_preview().goto_page(page)
+  end, { nargs = 1, desc = "跳转到 LaTeX 预览的指定页" })
+
   -- 退出时清理
   vim.api.nvim_create_autocmd("VimLeavePre", {
     group = grp,

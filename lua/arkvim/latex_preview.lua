@@ -460,7 +460,7 @@ local function update_status()
   local page = S.page or 1
   local pages = S.pages or 1
   local suffix = S.rendering and "  渲染中…" or ""
-  local text = string.format(" PDF %s  [%d/%d]  j/k 翻页  r 刷新  q 关闭%s ", name, page, pages, suffix)
+  local text = string.format(" PDF %s  [%d/%d]  j/k gg/G r q%s ", name, page, pages, suffix)
   text = text:gsub("%%", "%%%%")
   pcall(vim.api.nvim_set_option_value, "statusline", text, { win = win })
 end
@@ -633,19 +633,27 @@ local function make_window(source_win)
     M.close()
   end, "关闭 LaTeX 预览")
   local function next_page()
-    M.goto_page(S.page + 1)
+    M.goto_page((S.page or 1) + math.max(1, vim.v.count1))
   end
   local function prev_page()
-    M.goto_page(S.page - 1)
+    M.goto_page((S.page or 1) - math.max(1, vim.v.count1))
   end
-  map("j", next_page, "下一页")
-  map("n", next_page, "下一页")
+  local function goto_first_page()
+    M.goto_page(vim.v.count > 0 and vim.v.count or 1)
+  end
+  local function goto_last_page()
+    M.goto_page(vim.v.count > 0 and vim.v.count or (S.pages or 1))
+  end
+  map("j", next_page, "下一页（支持 {count}j）")
+  map("n", next_page, "下一页（支持 {count}n）")
   map("<PageDown>", next_page, "下一页")
   map("<Right>", next_page, "下一页")
-  map("k", prev_page, "上一页")
-  map("p", prev_page, "上一页")
+  map("k", prev_page, "上一页（支持 {count}k）")
+  map("p", prev_page, "上一页（支持 {count}p）")
   map("<PageUp>", prev_page, "上一页")
   map("<Left>", prev_page, "上一页")
+  map("gg", goto_first_page, "第一页")
+  map("G", goto_last_page, "最后一页（{count}G 跳到指定页）")
   map("r", function()
     M.refresh()
   end, "刷新预览")
