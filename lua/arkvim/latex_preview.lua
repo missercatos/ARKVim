@@ -1,6 +1,7 @@
 -- arkvim/latex_preview.lua — 在 Neovim 右侧 split 内预览 LaTeX PDF
 --
--- 使用 Neovim 0.13 的 vim.ui.img（Kitty 图形协议）显示 pdftoppm 渲染的 PNG 页面：
+-- 使用 Kitty 图形协议显示 pdftoppm 渲染的 PNG 页面：
+--   * 图片 ID 使用独立高位段，避免与 Snacks.image / vim.ui.img 的内联公式图片 ID 冲突
 --   * 自动放在当前源码窗口右侧，不抢焦点
 --   * 保存自动编译或 <leader>k 编译成功后刷新页面
 --   * 预览窗口里 j/n/PageDown 下一页，k/p/PageUp 上一页，r 刷新，q 关闭
@@ -13,6 +14,100 @@ local M = {}
 local uv = vim.uv or vim.loop
 
 local CACHE_DIR = vim.fn.stdpath("cache") .. "/arkvim/latex"
+
+-- Snacks.image 与 vim.ui.img 都用 "PID 相关高位 + 从 31 开始的计数器" 生成 Kitty 图片 ID，
+-- 两边会撞号：内联公式图片会显示成右侧预览的 PDF 页面。这里给预览图片单独使用高位 ID 段。
+local KITTY_ID_BASE = 0x40000000
+local kitty_next_id = KITTY_ID_BASE
+
+local function kitty_new_id()
+  kitty_next_id = kitty_next_id + 1
+  if kitty_next_id >= 0x7fffffff then
+    kitty_next_id = KITTY_ID_BASE + 1
+  end
+  return kitty_next_id
+end
+
+local function ui_send(data)
+  if vim.api.nvim_ui_send then
+    vim.api.nvim_ui_send(data)
+  else
+    io.stdout:write(data)
+  end
+end
+
+local function kitty_seq(control, payload)
+  local keys = {}
+  for k in pairs(control) do
+    keys[#keys + 1] = k
+  end
+  table.sort(keys)
+  local parts = {}
+  for _, k in ipairs(keys) do
+    parts[#parts + 1] = tostring(k) .. "=" .. tostring(control[k])
+  end
+  local head = "\027_G" .. table.concat(parts, ",")
+  if payload and payload ~= "" then
+    head = head .. ";" .. payload
+  end
+  return head .. "\027\\"
+end
+
+local function kitty_transmit(id, data)
+  local chunk_size = 4096
+  local b64 = vim.base64.encode(data)
+  local pos, len = 1, #b64
+  while pos <= len do
+    local end_pos = math.min(pos + chunk_size - 1, len)
+    local control = {}
+    if pos == 1 then
+      control.f = "100"
+      control.a = "t"
+      control.t = "d"
+      control.i = id
+      control.q = "2"
+    end
+    control.m = end_pos >= len and "0" or "1"
+    ui_send(kitty_seq(control, b64:sub(pos, end_pos)))
+    pos = end_pos + 1
+  end
+end
+
+local function kitty_place(id, opts)
+  local control = {
+    a = "p",
+    i = id,
+    p = id,
+    C = "1",
+    q = "2",
+  }
+  if opts.width then
+    control.c = opts.width
+  end
+  if opts.height then
+    control.r = opts.height
+  end
+  if opts.zindex then
+    control.z = opts.zindex
+  end
+  local cursor_save = "\0277"
+  local cursor_hide = "\027[?25l"
+  local cursor_move = string.format("\027[%d;%dH", opts.row or 1, opts.col or 1)
+  local cursor_restore = "\0278"
+  local cursor_show = "\027[?25h"
+  ui_send(cursor_save .. cursor_hide .. cursor_move .. kitty_seq(control) .. cursor_restore .. cursor_show)
+end
+
+local function kitty_del(id)
+  ui_send(kitty_seq({ a = "d", d = "i", i = id, q = "2" }))
+end
+
+local function kitty_set(data, opts)
+  local id = kitty_new_id()
+  kitty_transmit(id, data)
+  kitty_place(id, opts)
+  return id
+end
 
 --- 1x1 半透明橙色 PNG（用于高亮 SyncTeX 区域，Kitty 会缩放到目标矩形）
 local HL_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAD/AP8A/6C9p5MAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTItMTVUMTA6MTM6NDMrMDA6MDCQVYZCAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTEyLTE1VDEwOjEzOjQzKzAwOjAw4Qg+/gAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMi0xNVQxMDoxMzo0MyswMDowMLYdHyEAAAANSURBVAjXY/i/iiESAAZYAgNkdGmqAAAAAElFTkSuQmCC"
@@ -119,9 +214,7 @@ local function img_del(id)
   if not id then
     return
   end
-  pcall(function()
-    vim.ui.img.del(id)
-  end)
+  pcall(kitty_del, id)
 end
 
 local function clear_img()
@@ -233,7 +326,7 @@ local function set_image_data(data, px_w, px_h)
     return false
   end
   local opts, geom = layout_for(px_w, px_h, geo)
-  local ok, id = pcall(vim.ui.img.set, data, opts)
+  local ok, id = pcall(kitty_set, data, opts)
   if not ok or type(id) ~= "number" then
     vim.notify("LaTeX 预览：无法显示图片（" .. tostring(id) .. "）", vim.log.levels.ERROR, { title = "LaTeX" })
     return false
@@ -278,7 +371,7 @@ local function apply_highlight()
     return
   end
   local opts = { row = row, col = col, width = w, height = h, zindex = 1 }
-  local ok, id = pcall(vim.ui.img.set, hl_png(), opts)
+  local ok, id = pcall(kitty_set, hl_png(), opts)
   if ok and type(id) == "number" then
     S.hl_id = id
   end
@@ -393,9 +486,9 @@ local function check_support()
   if S.supported ~= nil then
     return S.supported
   end
-  if not (vim.ui and vim.ui.img and type(vim.ui.img.set) == "function") then
+  if not (vim.ui and vim.ui.img and type(vim.ui.img._supported) == "function") then
     S.supported = false
-    S.support_err = "需要 Neovim 0.13+ 的 vim.ui.img"
+    S.support_err = "需要 Neovim 0.13+ 的 Kitty 图形协议支持"
     return false
   end
   local ok, supported, msg = pcall(vim.ui.img._supported, { timeout = 800 })
