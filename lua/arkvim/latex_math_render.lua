@@ -94,6 +94,157 @@ local function schedule_apply()
   end)
 end
 
+-- 公式渲染会单独生成一个 standalone .tex 片段；有些宏包不能在 pdflatex 下使用
+local INCOMPATIBLE_PACKAGES = {
+  xeCJK = true,
+  xeCJKfntef = true,
+  ctex = true,
+  fontspec = true,
+  ["unicode-math"] = true,
+  polyglossia = true,
+  xltxtra = true,
+  xunicode = true,
+  luatexja = true,
+  luacode = true,
+  minted = true,
+}
+
+local PREAMBLE_DEF_COMMANDS = {
+  newcommand = true,
+  renewcommand = true,
+  providecommand = true,
+  DeclareRobustCommand = true,
+  DeclareMathOperator = true,
+  NewDocumentCommand = true,
+  RenewDocumentCommand = true,
+  ProvideDocumentCommand = true,
+  DeclareDocumentCommand = true,
+  NewExpandableDocumentCommand = true,
+  DeclareExpandableDocumentCommand = true,
+  DeclarePairedDelimiter = true,
+  def = true,
+  gdef = true,
+  edef = true,
+  xdef = true,
+  let = true,
+}
+
+local preamble_cache = {}
+
+local function line_brace_delta(line)
+  local depth = 0
+  local i = 1
+  while i <= #line do
+    local c = line:sub(i, i)
+    if c == "\\" then
+      i = i + 2
+    elseif c == "%" then
+      break
+    else
+      if c == "{" then
+        depth = depth + 1
+      elseif c == "}" then
+        depth = depth - 1
+      end
+      i = i + 1
+    end
+  end
+  return depth
+end
+
+local function extract_preamble_defs(buf)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local out = {}
+  local i = 1
+  while i <= #lines do
+    local line = lines[i]
+    if line:find("\\begin%s*{document}") then
+      break
+    end
+    local trimmed = line:gsub("^%s+", "")
+    local cmd = trimmed:match("^\\([%a]+)")
+    if cmd and PREAMBLE_DEF_COMMANDS[cmd] then
+      local block = { line }
+      local depth = line_brace_delta(line)
+      i = i + 1
+      while i <= #lines and depth > 0 do
+        line = lines[i]
+        block[#block + 1] = line
+        depth = depth + line_brace_delta(line)
+        i = i + 1
+      end
+      out[#out + 1] = table.concat(block, "\n")
+    else
+      i = i + 1
+    end
+  end
+  return table.concat(out, "\n")
+end
+
+local function get_preamble_defs(buf)
+  local tick = vim.api.nvim_buf_get_changedtick(buf)
+  local cached = preamble_cache[buf]
+  if cached and cached.tick == tick then
+    return cached.text
+  end
+  local text = extract_preamble_defs(buf)
+  preamble_cache[buf] = { tick = tick, text = text }
+  return text
+end
+
+local function patch_math_snippet()
+  local ok, doc = pcall(require, "snacks.image.doc")
+  if not ok or not doc or doc._arkvim_math_patched then
+    return
+  end
+  doc._arkvim_math_patched = true
+
+  -- 公式片段不要引入 xeCJK/fontspec 等需要 XeTeX/LuaTeX 的宏包
+  local orig_get_packages = doc.get_packages
+  doc.get_packages = function(buf)
+    local packages = orig_get_packages(buf) or {}
+    local ret = {}
+    for _, pkg in ipairs(packages) do
+      if not INCOMPATIBLE_PACKAGES[pkg] then
+        ret[#ret + 1] = pkg
+      end
+    end
+    return ret
+  end
+
+  -- 自动把当前文档前言的 \newcommand / \def 等定义注入公式片段
+  local orig_get_header = doc.get_header
+  doc.get_header = function(buf)
+    local base = orig_get_header(buf) or ""
+    local defs = get_preamble_defs(buf)
+    if base == "" then
+      return defs
+    end
+    if defs == "" then
+      return base
+    end
+    return base .. "\n" .. defs
+  end
+
+  -- 把 ${header} 移到 \begin{document} 之前，让宏定义位于导言区
+  local cfg = image_config()
+  local latex = cfg and cfg.math and cfg.math.latex
+  if latex and type(latex.tpl) == "string" then
+    local mark = "${header}"
+    local begin_pos = latex.tpl:find("\\begin{document}", 1, true)
+    local header_pos = latex.tpl:find(mark, 1, true)
+    if begin_pos and header_pos and header_pos > begin_pos then
+      local before = latex.tpl:sub(1, begin_pos - 1)
+      local rest = latex.tpl:sub(begin_pos)
+      local p = rest:find(mark, 1, true)
+      if p then
+        rest = rest:sub(1, p - 1) .. rest:sub(p + #mark)
+      end
+      latex.tpl = before .. mark .. "\n" .. rest
+    end
+  end
+end
+
 local function patch_inline()
   local ok, inline = pcall(require, "snacks.image.inline")
   if not ok or not inline or inline._arkvim_latex_patched then
@@ -145,6 +296,7 @@ local function patch_inline()
 end
 
 function M.setup()
+  patch_math_snippet()
   patch_inline()
 
   local grp = vim.api.nvim_create_augroup("arkvim_latex_math_render", { clear = true })
@@ -159,6 +311,7 @@ function M.setup()
     group = grp,
     callback = function(args)
       instances[args.buf] = nil
+      preamble_cache[args.buf] = nil
     end,
   })
 
