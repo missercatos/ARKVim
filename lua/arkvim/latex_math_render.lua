@@ -278,18 +278,22 @@ local function patch_inline()
     end
 
     for _, img in pairs(self.imgs) do
-      if img.opts and img.opts.type == "math" then
-        if inserting then
+      if inserting then
+        -- 插入模式：所有公式都不渲染
+        if img.opts and img.opts.type == "math" then
           img:hide()
         else
-          -- 普通模式：包括光标所在行在内都渲染显示
           img:show()
+          if hide[img.id] and img.opts and img.opts.conceal then
+            img:hide()
+          end
         end
+      elseif hide[img.id] then
+        -- 普通模式：光标所在行的公式不渲染，显示源码
+        img:hide()
       else
+        -- 其他行正常渲染
         img:show()
-        if hide[img.id] and img.opts and img.opts.conceal then
-          img:hide()
-        end
       end
     end
   end
