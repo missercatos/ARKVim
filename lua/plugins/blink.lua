@@ -91,6 +91,9 @@ return {
       sources = {
         providers = {
           lsp = {
+            -- LSP 候选优先于 snippets/buffer，避免 \bin 被同分的 snippet
+            -- （如 \problemindex）抢到预选第一位，导致回车接受错候选。
+            score_offset = 10,
             -- clangd 会在 label 前加 include 指示符（" " 或 "•"），
             -- 菜单里显示成 " NEWOEDER" 很怪，这里去掉；filterText 仍然正确。
             transform_items = function(ctx, items)
