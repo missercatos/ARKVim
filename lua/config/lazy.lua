@@ -106,6 +106,3 @@ require("lazy").setup({
       },
     },
 })
-
--- LaTeX 公式按模式渲染：插入模式不渲染，普通模式（Esc 后）渲染
-require("arkvim.latex_math_render").setup()

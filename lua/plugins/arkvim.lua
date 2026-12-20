@@ -125,7 +125,7 @@ return {
 
       opts.image = vim.tbl_deep_extend("force", opts.image or {}, {
         enabled = true,
-        -- 初始关闭；LaTeX 普通模式由 arkvim.latex_math_render 动态开启，插入模式关闭
+        -- 普通模式和插入模式都不渲染数学公式，保持 LaTeX 源码可编辑
         math = { enabled = false },
       })
       opts.dashboard = vim.tbl_deep_extend("force", opts.dashboard or {}, {
