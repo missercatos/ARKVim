@@ -1,21 +1,52 @@
 -- Options are automatically loaded before lazy.nvim startup
 -- Default options that are always set: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/options.lua
--- Add any additional options here
+-- 用户可调的基础选项统一放在 ~/.config/nvim/settings.lua。
+
+local editor = require("arkvim.settings").get().editor or {}
+
+-- leader 必须在键位创建前设置
+vim.g.mapleader = type(editor.leader) == "string" and editor.leader or " "
 
 if vim.env.DISPLAY == nil and vim.env.WAYLAND_DISPLAY == nil then
   vim.o.termguicolors = false
 end
 
+if editor.expandtab ~= nil then
+  vim.opt.expandtab = editor.expandtab
+end
+vim.opt.tabstop = tonumber(editor.tabstop) or 2
+vim.opt.shiftwidth = tonumber(editor.shiftwidth) or 2
+if editor.number ~= nil then
+  vim.opt.number = editor.number
+end
+if editor.relativenumber ~= nil then
+  vim.opt.relativenumber = editor.relativenumber
+end
+if editor.wrap ~= nil then
+  vim.opt.wrap = editor.wrap
+end
+vim.opt.scrolloff = tonumber(editor.scrolloff) or 4
+vim.opt.timeoutlen = tonumber(editor.timeoutlen) or 300
 -- Esc 立刻生效（默认 50ms 会把终端里 bash 的 vi 普通模式切换拖慢半拍）
 -- 只影响转义序列/键码的等待，不影响 leader 键的超时（那是 timeoutlen）。
-vim.opt.ttimeoutlen = 10
+vim.opt.ttimeoutlen = tonumber(editor.ttimeoutlen) or 10
 
 -- 真实光标闪烁（配对括号的标记保持常亮，见 arkvim/bracket_cursor.lua）
 -- 终端（kitty）还需要 cursor_blink_interval / cursor_stop_blinking_after 配合。
+local function cursor_attr(shape)
+  if editor.blink_cursor == false then
+    return shape
+  end
+  local on = math.max(0, tonumber(editor.blink_on) or 500)
+  local off = math.max(0, tonumber(editor.blink_off) or 500)
+  local wait = math.max(on, off)
+  return string.format("%s-blinkon%d-blinkoff%d-blinkwait%d", shape, on, off, wait)
+end
+
 local BLINK_CURSOR = table.concat({
-  "n-v-c-sm:block-blinkon500-blinkoff500-blinkwait500",
-  "i-ci-ve:ver25-blinkon500-blinkoff500-blinkwait500",
-  "r-cr-o:hor20-blinkon500-blinkoff500-blinkwait500",
+  "n-v-c-sm:" .. cursor_attr("block"),
+  "i-ci-ve:" .. cursor_attr("ver25"),
+  "r-cr-o:" .. cursor_attr("hor20"),
   "t:block-blinkon500-blinkoff500-TermCursor",
 }, ",")
 vim.opt.guicursor = BLINK_CURSOR

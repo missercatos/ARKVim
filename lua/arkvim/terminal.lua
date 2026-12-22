@@ -265,9 +265,25 @@ function M.rich()
   return is_kitty() and M.background() ~= nil
 end
 
--- 光标 / 拖影 / 粒子颜色统一入口（优先从终端配置读取）。
--- 想改光标颜色：改 kitty 的 `cursor`（dank-theme.conf），或直接改这里的兜底值。
-M.cursor_color = (is_kitty() and kitty_get(kitty_conf(), "cursor")) or "#e3e2e4"
-M.cursor_text_color = (is_kitty() and kitty_get(kitty_conf(), "cursor_text_color")) or "#121315"
+-- 光标 / 拖影 / 粒子颜色统一入口。
+-- 优先使用 settings.lua 里的 theme.cursor_color / cursor_text_color；
+-- 值为 "auto" 时从 kitty 配置读取，读不到则用兜底值。
+local theme_cfg = require("arkvim.settings").get().theme or {}
+
+local function resolve_color(value, fallback)
+  if type(value) == "string" and value ~= "" and value:lower() ~= "auto" then
+    return value
+  end
+  return fallback
+end
+
+M.cursor_color = resolve_color(
+  theme_cfg.cursor_color,
+  (is_kitty() and kitty_get(kitty_conf(), "cursor")) or "#e3e2e4"
+)
+M.cursor_text_color = resolve_color(
+  theme_cfg.cursor_text_color,
+  (is_kitty() and kitty_get(kitty_conf(), "cursor_text_color")) or "#121315"
+)
 
 return M

@@ -2,20 +2,39 @@
   ARKVim 启动页艺术字（Windows / PowerShell 版）
 
   与 header.sh 等效：渲染带渐变色的 ARKVIM ASCII 艺术字。
-  Unix 上会去读 cava 配色；Windows 没有 cava，直接用 tokyonight 回退配色。
+  色板来自 ~/.config/nvim/themes/<name>（由 settings.lua 传入路径）。
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
+# 读取 ARKVIM 自有主题色板
+$colors = @()
+$palette = $args[0]
+if ($palette -and (Test-Path $palette)) {
+  $text = Get-Content -Raw $palette
+  $grad = [regex]::Matches($text, "(?m)^\s*gradient_color_\d+\s*=\s*['`"]?#?([0-9a-fA-F]{6})")
+  foreach ($m in $grad) { $colors += $m.Groups[1].Value }
+  if ($colors.Count -eq 0) {
+    $horiz = [regex]::Matches($text, "(?m)^\s*horizontal_gradient_color_\d+\s*=\s*['`"]?#?([0-9a-fA-F]{6})")
+    foreach ($m in $horiz) { $colors += $m.Groups[1].Value }
+  }
+  if ($colors.Count -eq 0) {
+    $fg = [regex]::Match($text, "(?m)^\s*foreground\s*=\s*['`"]?#?([0-9a-fA-F]{6})")
+    if ($fg.Success) { $colors += $fg.Groups[1].Value }
+  }
+}
+
 # tokyonight 回退配色（与 header.sh 一致）
-$colors = @(
-  '7dcfff', # cyan
-  '7aa2f7', # blue
-  'bb9af7', # purple
-  'f7768e', # red
-  'ff9e64'  # orange
-)
+if ($colors.Count -eq 0) {
+  $colors = @(
+    '7dcfff', # cyan
+    '7aa2f7', # blue
+    'bb9af7', # purple
+    'f7768e', # red
+    'ff9e64'  # orange
+  )
+}
 
 $lines = @(
   '       █████╗ ██████╗ ██╗  ██╗██╗   ██╗██╗███╗   ███╗',

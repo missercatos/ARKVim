@@ -1,25 +1,32 @@
 #!/bin/bash
 
-# === 解析 cava 配色 ===
+# === 解析 ARKVIM 自有主题色板（~/.config/nvim/themes/<name>） ===
+# 用法：header.sh [色板文件路径]
 COLORS=()
-CAVA_CFG="$HOME/.config/cava/config"
-if [[ -f "$CAVA_CFG" ]]; then
-  THEME=$(grep -oP "theme\s*=\s*'\K[^']*" "$CAVA_CFG" 2>/dev/null)
-  if [[ -n "$THEME" && -f "$HOME/.config/cava/themes/$THEME" ]]; then
-    SRC="$HOME/.config/cava/themes/$THEME"
-  else
-    SRC="$CAVA_CFG"
-  fi
+SRC="$1"
+if [[ -z "$SRC" || ! -f "$SRC" ]]; then
+  SRC="$HOME/.config/nvim/themes/tokyonight"
+fi
+if [[ -f "$SRC" ]]; then
   i=1
   while :; do
-    c=$(grep -oP "gradient_color_$i\s*=\s*'\K[^']*" "$SRC" 2>/dev/null | head -1)
+    c=$(grep -oP "^\s*gradient_color_$i\s*=\s*['\"]?#?\K[0-9a-fA-F]{6}" "$SRC" 2>/dev/null | head -1)
     [[ -z "$c" ]] && break
-    COLORS+=("${c:1}")
+    COLORS+=("$c")
     i=$((i + 1))
   done
   if [[ ${#COLORS[@]} -eq 0 ]]; then
-    fg=$(grep -oP "foreground\s*=\s*'\K[^']*" "$SRC" 2>/dev/null | head -1)
-    [[ -n "$fg" ]] && COLORS+=("${fg:1}")
+    i=1
+    while :; do
+      c=$(grep -oP "^\s*horizontal_gradient_color_$i\s*=\s*['\"]?#?\K[0-9a-fA-F]{6}" "$SRC" 2>/dev/null | head -1)
+      [[ -z "$c" ]] && break
+      COLORS+=("$c")
+      i=$((i + 1))
+    done
+  fi
+  if [[ ${#COLORS[@]} -eq 0 ]]; then
+    fg=$(grep -oP "^\s*foreground\s*=\s*['\"]?#?\K[0-9a-fA-F]{6}" "$SRC" 2>/dev/null | head -1)
+    [[ -n "$fg" ]] && COLORS+=("$fg")
   fi
 fi
 

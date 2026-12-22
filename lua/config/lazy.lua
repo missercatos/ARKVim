@@ -16,6 +16,15 @@ vim.opt.rtp:prepend(lazypath)
 
 local spec = {
   { "LazyVim/LazyVim", import = "lazyvim.plugins" },
+  {
+    "LazyVim/LazyVim",
+    opts = {
+      -- 配色方案由 ~/.config/nvim/settings.lua 的 theme.colorscheme 决定
+      colorscheme = function()
+        require("arkvim.theme").apply_colorscheme()
+      end,
+    },
+  },
 }
 
 if vim.fn.executable("clangd") == 1 then

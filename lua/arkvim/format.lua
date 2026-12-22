@@ -32,12 +32,14 @@ local function is_save_quit_command(cmd)
 end
 
 local function format_buffer(buf)
+  local format_cfg = require("arkvim.settings").get().format or {}
+  local timeout_ms = tonumber(format_cfg.timeout_ms) or 10000
   local ok, conform = pcall(require, "conform")
   if ok and type(conform.format) == "function" then
     local formatted = pcall(conform.format, {
       bufnr = buf,
       async = false,
-      timeout_ms = 10000,
+      timeout_ms = timeout_ms,
       lsp_format = "fallback",
     })
     if formatted then
@@ -49,9 +51,21 @@ local function format_buffer(buf)
   end
 end
 
---- 关闭普通保存自动格式化，仅在保存并退出或手动 <leader>cf 时格式化
+--- 按 settings.format.mode 设置格式化时机：
+---   quit   = 普通 :w 不格式化，仅 :wq/:x/:wqa/:xa/ZZ 与手动 <leader>cf
+---   always = 每次保存都格式化
+---   off    = 只在手动 <leader>cf 时格式化
 function M.setup()
-  vim.g.autoformat = false
+  local format_cfg = require("arkvim.settings").get().format or {}
+  local mode = format_cfg.mode
+  if mode ~= "quit" and mode ~= "always" and mode ~= "off" then
+    mode = "quit"
+  end
+
+  vim.g.autoformat = mode == "always"
+  if mode ~= "quit" then
+    return
+  end
 
   local grp = vim.api.nvim_create_augroup("arkvim_format_save_quit", { clear = true })
 

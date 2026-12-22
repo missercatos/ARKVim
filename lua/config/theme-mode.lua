@@ -1,6 +1,6 @@
 -- theme-mode.lua
--- Color theme: 随着 cava 自动判别（arkvim.lua / matugen 已负责）
--- Light / Dark:  跟随系统当前模式（dms theme getMode）
+-- Color theme: 由 settings.lua 的 theme.colorscheme / theme.palette 决定
+-- Light / Dark:  跟随系统当前模式（dms theme getMode），可用 theme.follow_system = false 关闭
 -- 深色模式 = 当前配色不变；浅色模式 = 同一配色，但背景整体白色化、字体深色化。
 local M = {}
 
@@ -56,6 +56,10 @@ end
 --   1) bg 若是暗色，则淡化到接近白色的淡彩（白色底下面的“白色淡化”层）。
 --   2) fg 若是亮色（含近白），则压深成黑色/深色，保证可读。
 function M.apply()
+  local settings = require("arkvim.settings").get()
+  if settings.theme and settings.theme.follow_system == false then
+    return false
+  end
   local mode = M.detect()
   vim.opt.background = mode == "light" and "light" or "dark"
   if mode ~= "light" then
