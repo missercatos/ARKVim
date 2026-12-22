@@ -5,6 +5,11 @@ return {
     "nvim-treesitter/nvim-treesitter",
     opts = function(_, opts)
       vim.list_extend(opts.ensure_installed, { "latex", "bibtex" })
+      -- LaTeX 高亮交给 VimTeX（语法、折叠、conceal、数学文本对象），
+      -- 避免 Treesitter 高亮与 vimtex_syntax_enabled 冲突；保留解析器供其他查询使用。
+      opts.highlight = opts.highlight or {}
+      opts.highlight.disable = opts.highlight.disable or {}
+      vim.list_extend(opts.highlight.disable, { "latex" })
     end,
   },
 
