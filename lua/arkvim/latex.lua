@@ -417,9 +417,6 @@ function M.setup()
     group = grp,
     pattern = { "tex", "plaintex" },
     callback = function(args)
-      -- latexindent 在大文件上保存时会同步阻塞数秒；默认保存不自动格式化，
-      -- 需要时手动按 <leader>cf 执行。
-      vim.b[args.buf].autoformat = false
       vim.keymap.set("n", "<leader>k", function()
         M.compile_current(true)
       end, { buffer = args.buf, silent = true, nowait = true, desc = "LaTeX 编译并右侧预览" })

@@ -1,10 +1,94 @@
--- arkvim/format.lua — keep only formatters whose command actually exists.
+-- arkvim/format.lua — 格式化器过滤 + 保存/退出时的格式化策略
 --
--- 目的与 arkvim/lint.lua 相同：配置里写了许多可选 formatter（prettier 等），
--- 本机没装时 conform 在 format_on_save 可能产生 “command not found” 类通知。
--- VeryLazy 后过滤一次，缺失的 formatter 直接移除；format_on_save 会走
--- lsp_fallback，交给 LSP 格式化。
+-- 策略：
+--   * 普通 :w 保存不自动格式化，避免大文件（尤其 LaTeX 的 latexindent）
+--     同步阻塞导致光标卡顿
+--   * :wq / :x / :wqa / :xa / ZZ 等「保存并退出」时自动格式化
+--   * 手动 <leader>cf 仍可随时格式化
+--
+-- 同时过滤本机没装的 formatter，避免保存时弹 “command not found” 通知。
 local M = {}
+
+local save_quit = false
+
+local SAVE_QUIT_COMMANDS = {
+  wq = true,
+  wqa = true,
+  wqall = true,
+  x = true,
+  xit = true,
+  exit = true,
+  xa = true,
+  xall = true,
+}
+
+local function is_save_quit_command(cmd)
+  if not cmd or cmd == "" then
+    return false
+  end
+  -- 允许范围/计数等前缀，取实际命令名（忽略后面的参数和 !）
+  local word = cmd:match("^%s*[%d%.,;'<>+%-%s]*([%a]+)")
+  return word ~= nil and SAVE_QUIT_COMMANDS[word:lower()] == true
+end
+
+local function format_buffer(buf)
+  local ok, conform = pcall(require, "conform")
+  if ok and type(conform.format) == "function" then
+    local formatted = pcall(conform.format, {
+      bufnr = buf,
+      async = false,
+      timeout_ms = 10000,
+      lsp_format = "fallback",
+    })
+    if formatted then
+      return
+    end
+  end
+  if type(LazyVim) == "table" and LazyVim.format then
+    pcall(LazyVim.format, { force = true, buf = buf })
+  end
+end
+
+--- 关闭普通保存自动格式化，仅在保存并退出或手动 <leader>cf 时格式化
+function M.setup()
+  vim.g.autoformat = false
+
+  local grp = vim.api.nvim_create_augroup("arkvim_format_save_quit", { clear = true })
+
+  vim.api.nvim_create_autocmd("CmdlineLeave", {
+    group = grp,
+    callback = function()
+      if vim.fn.getcmdtype() ~= ":" then
+        return
+      end
+      if is_save_quit_command(vim.fn.getcmdline()) then
+        save_quit = true
+        vim.schedule(function()
+          save_quit = false
+        end)
+      end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("BufWritePre", {
+    group = grp,
+    callback = function(args)
+      if save_quit then
+        format_buffer(args.buf)
+      end
+    end,
+  })
+
+  -- 内置 ZZ 不经过命令行模式，单独映射以触发保存前格式化
+  vim.keymap.set("n", "ZZ", function()
+    save_quit = true
+    local ok, err = pcall(vim.cmd, "wq")
+    save_quit = false
+    if not ok then
+      vim.api.nvim_echo({ { tostring(err), "ErrorMsg" } }, true, {})
+    end
+  end, { desc = "保存并退出（自动格式化）", silent = true })
+end
 
 local function available(name)
   if type(name) ~= "string" then

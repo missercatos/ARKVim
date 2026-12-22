@@ -61,7 +61,7 @@ return {
     end,
   },
 
-  -- latexindent：保存时不自动格式化（见 arkvim.latex），手动 <leader>cf 可用
+  -- latexindent：普通 :w 不自动格式化，仅保存退出（:wq/:x/ZZ）或手动 <leader>cf 格式化
   {
     "stevearc/conform.nvim",
     optional = true,

@@ -106,3 +106,6 @@ require("lazy").setup({
       },
     },
 })
+
+-- 普通保存不自动格式化；仅在保存并退出（:wq/:x/:wqa/:xa/ZZ）时自动格式化
+require("arkvim.format").setup()
