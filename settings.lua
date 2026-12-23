@@ -59,12 +59,4 @@ return {
     mode = "quit",
     timeout_ms = 10000,
   },
-
-  -- LaTeX 相关
-  latex = {
-    engine = "xelatex", -- 默认引擎（文件内 % !TEX program 优先）
-    compile_on_save = true,
-    preview_width_ratio = 0.45,
-    preview_dpi = 150,
-  },
 }

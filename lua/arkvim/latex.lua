@@ -78,26 +78,10 @@ function M.main(buf)
   return nil
 end
 
-local function engine_to_flag(prog)
-  prog = tostring(prog or ""):lower()
-  if prog:find("lualatex", 1, true) then
-    return "-lualatex"
-  end
-  if prog:find("pdflatex", 1, true) or prog == "pdf" or prog == "pdftex" then
-    return "-pdf"
-  end
-  if prog:find("xelatex", 1, true) then
-    return "-xelatex"
-  end
-  return nil
-end
-
---- 读取 % !TEX program 魔法注释或 settings.latex.engine，返回 latexmk 引擎参数
+--- 读取 % !TEX program 魔法注释，返回 latexmk 引擎参数
 ---@param main string
 ---@return string
 local function engine_flag(main)
-  local default_engine = (require("arkvim.settings").get().latex or {}).engine or "xelatex"
-  local default_flag = engine_to_flag(default_engine) or "-xelatex"
   local f = io.open(main, "r")
   if f then
     for _ = 1, 10 do
@@ -108,13 +92,23 @@ local function engine_flag(main)
       local prog = line:match("^%%%s*!%s*TEX%s+[Tt][Ss]%-[Pp]rogram%s*=%s*(%S+)")
         or line:match("^%%%s*!%s*TEX%s+[Pp]rogram%s*=%s*(%S+)")
       if prog then
+        prog = prog:lower()
         f:close()
-        return engine_to_flag(prog) or default_flag
+        if prog:find("lualatex", 1, true) then
+          return "-lualatex"
+        end
+        if prog:find("xelatex", 1, true) then
+          return "-xelatex"
+        end
+        if prog:find("pdflatex", 1, true) then
+          return "-pdf"
+        end
+        return "-xelatex"
       end
     end
     f:close()
   end
-  return default_flag -- 默认：xelatex（中文友好）
+  return "-xelatex" -- 默认：中文友好
 end
 
 --- 找编译出来的 PDF（支持 latexmkrc 把输出放到 build/ 的情况）
@@ -435,15 +429,11 @@ function M.setup()
     end,
   })
 
-  -- 保存自动编译（可在 settings.lua 的 latex.compile_on_save 关闭）
+  -- 保存自动编译
   vim.api.nvim_create_autocmd("BufWritePost", {
     group = grp,
     pattern = { "*.tex" },
     callback = function(args)
-      local cfg = require("arkvim.settings").get().latex or {}
-      if cfg.compile_on_save == false then
-        return
-      end
       M.compile_on_save(args.buf)
     end,
   })

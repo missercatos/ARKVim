@@ -38,12 +38,6 @@ local defaults = {
     mode = "quit",
     timeout_ms = 10000,
   },
-  latex = {
-    engine = "xelatex",
-    compile_on_save = true,
-    preview_width_ratio = 0.45,
-    preview_dpi = 150,
-  },
 }
 
 local cached ---@type table?

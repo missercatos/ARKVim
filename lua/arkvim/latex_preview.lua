@@ -15,14 +15,6 @@ local uv = vim.uv or vim.loop
 
 local CACHE_DIR = vim.fn.stdpath("cache") .. "/arkvim/latex"
 
-local function latex_settings()
-  local ok, settings = pcall(require, "arkvim.settings")
-  if not ok then
-    return {}
-  end
-  return settings.get().latex or {}
-end
-
 -- Snacks.image 与 vim.ui.img 都用 "PID 相关高位 + 从 31 开始的计数器" 生成 Kitty 图片 ID，
 -- 两边会撞号：内联公式图片会显示成右侧预览的 PDF 页面。这里给预览图片单独使用高位 ID 段。
 local KITTY_ID_BASE = 0x40000000
@@ -600,9 +592,7 @@ local function make_window(source_win)
   vim.api.nvim_win_set_buf(win, buf)
 
   local total = vim.o.columns
-  local ratio = tonumber(latex_settings().preview_width_ratio) or 0.45
-  ratio = math.max(0.1, math.min(0.9, ratio))
-  local width = math.floor(total * ratio)
+  local width = math.floor(total * 0.45)
   width = math.max(30, math.min(width, total - 25))
   if total <= 55 then
     width = math.floor(total / 2)
@@ -712,8 +702,6 @@ local function render_page(pdf, page)
     S.proc = nil
   end
   local target = string.format("%s/%s-p%d-%d", CACHE_DIR, vim.fn.sha256(pdf):sub(1, 10), page, seq)
-  local dpi = tonumber(latex_settings().preview_dpi) or 150
-  dpi = math.max(50, math.floor(dpi))
   local cmd = {
     "pdftoppm",
     "-png",
@@ -723,7 +711,7 @@ local function render_page(pdf, page)
     tostring(page),
     "-singlefile",
     "-r",
-    tostring(dpi),
+    "150",
     pdf,
     target,
   }
