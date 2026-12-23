@@ -5,11 +5,8 @@ return {
     "nvim-treesitter/nvim-treesitter",
     opts = function(_, opts)
       vim.list_extend(opts.ensure_installed, { "latex", "bibtex" })
-      -- LaTeX 高亮交给 VimTeX（语法、折叠、conceal、数学文本对象），
-      -- 避免 Treesitter 高亮与 vimtex_syntax_enabled 冲突；保留解析器供其他查询使用。
-      opts.highlight = opts.highlight or {}
-      opts.highlight.disable = opts.highlight.disable or {}
-      vim.list_extend(opts.highlight.disable, { "latex" })
+      -- LaTeX 使用 Treesitter 增量高亮（长行左右移动不卡）；
+      -- 同时关闭 VimTeX 的正则语法高亮，避免重复高亮和冲突警告。
     end,
   },
 
@@ -59,7 +56,8 @@ return {
       -- 由 arkvim.latex_preview 负责内嵌预览，禁用 vimtex 自带的外部查看器
       vim.g.vimtex_view_enabled = 0
       vim.g.vimtex_complete_enabled = 1
-      vim.g.vimtex_syntax_enabled = 1
+      -- 高亮交给 Treesitter；VimTeX 正则语法在长行上很慢且会与 Treesitter 冲突
+      vim.g.vimtex_syntax_enabled = 0
       vim.g.vimtex_indent_enabled = 1
       vim.g.vimtex_fold_enabled = 1
       vim.g.vimtex_quickfix_mode = 0
