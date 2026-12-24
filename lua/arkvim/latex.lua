@@ -18,8 +18,19 @@ local uv = vim.uv or vim.loop
 
 ---@type table<string, integer> root -> job id
 local jobs = {}
+---@type table<string, { main: string, opts: table }> root -> queued compile request
+local pending = {}
 ---@type table<string, uv_timer_t> root -> debounce timer
 local timers = {}
+
+--- 清理损坏的辅助文件（aux/out/toc），让下一次 latexmk 能从干净状态重跑
+---@param main string
+local function clean_aux(main)
+  local base = main:gsub("%.tex$", "")
+  for _, ext in ipairs({ ".aux", ".out", ".toc" }) do
+    os.remove(base .. ext)
+  end
+end
 
 local function latex_preview()
   return require("arkvim.latex_preview")
@@ -147,10 +158,10 @@ function M.compile(main, opts)
   if timers[root] then
     timers[root]:stop()
   end
-  -- 取消上一次编译，避免连续保存时多个 latexmk 抢同一个 aux
+  -- 已有编译在跑时排队等待，不强杀 latexmk（中途杀掉会留下截断的 aux/out）
   if jobs[root] then
-    pcall(vim.fn.jobstop, jobs[root])
-    jobs[root] = nil
+    pending[root] = { main = main, opts = opts }
+    return
   end
 
   local cmd = {
@@ -167,6 +178,8 @@ function M.compile(main, opts)
   local job ---@type integer
   job = vim.fn.jobstart(cmd, {
     cwd = root,
+    -- 退出 Neovim 时不要强杀正在写 aux/out 的 latexmk，避免辅助文件被截断
+    detach = true,
     stdout_buffered = true,
     stderr_buffered = true,
     on_stdout = function(_, data)
@@ -192,51 +205,86 @@ function M.compile(main, opts)
         end
       end
 
-      if code == 0 then
-        if not opts.quiet then
-          vim.notify("LaTeX 编译完成", vim.log.levels.INFO, { title = "LaTeX" })
-        end
-        local pdf = pdf_for(main)
-        if pdf then
-          if opts.open then
-            latex_preview().show(main, pdf, {
-              source_win = opts.source_win,
-              keep_highlight = false,
-            })
-          elseif latex_preview().active_for(main) then
-            -- 保存自动编译：预览已打开时刷新当前页
-            latex_preview().show(main, pdf, {
-              keep_highlight = false,
-            })
+      local function handle_result()
+        if code == 0 then
+          if not opts.quiet then
+            vim.notify("LaTeX 编译完成", vim.log.levels.INFO, { title = "LaTeX" })
           end
-        elseif opts.open then
-          vim.notify("编译成功，但找不到 PDF 文件", vim.log.levels.WARN, { title = "LaTeX" })
+          local pdf = pdf_for(main)
+          if pdf then
+            if opts.open then
+              latex_preview().show(main, pdf, {
+                source_win = opts.source_win,
+                keep_highlight = false,
+              })
+            elseif latex_preview().active_for(main) then
+              -- 保存自动编译：预览已打开时刷新当前页
+              latex_preview().show(main, pdf, {
+                keep_highlight = false,
+              })
+            end
+          elseif opts.open then
+            vim.notify("编译成功，但找不到 PDF 文件", vim.log.levels.WARN, { title = "LaTeX" })
+          end
+          return
         end
-        return
+
+        -- 上次编译被外部中断时，aux/out 可能被截断；清理后自动重试一次
+        local corrupt_aux = false
+        for _, l in ipairs(lines) do
+          if l:find("Runaway argument?", 1, true) or l:find("File ended while scanning use of \\@writefile", 1, true) then
+            corrupt_aux = true
+            break
+          end
+        end
+        if corrupt_aux and not opts._clean_retry then
+          clean_aux(main)
+          if not pending[root] then
+            pending[root] = {
+              main = main,
+              opts = vim.tbl_extend("force", {}, opts, { _clean_retry = true }),
+            }
+          end
+          vim.notify("检测到损坏的辅助文件，已清理并重新编译…", vim.log.levels.INFO, { title = "LaTeX" })
+          return
+        end
+
+        -- 失败：填 quickfix（file:line: message）并提示
+        local items, errs = {}, {}
+        for _, l in ipairs(lines) do
+          local file, lnum, text = l:match("^(.-):(%d+):%s*(.*)$")
+          if file and lnum then
+            local abs = file:sub(1, 1) == "/" and file or (root .. "/" .. file)
+            items[#items + 1] = { filename = abs, lnum = tonumber(lnum), text = text }
+            errs[#errs + 1] = l
+          end
+        end
+        if #items > 0 then
+          vim.fn.setqflist(items, "r")
+        end
+        local msg = table.concat(vim.list_slice(errs, 1, 8), "\n")
+        if msg == "" then
+          msg = table.concat(vim.list_slice(lines, -8), "\n")
+        end
+        vim.notify(
+          "LaTeX 编译失败 (exit " .. code .. ")\n" .. msg,
+          vim.log.levels.ERROR,
+          { title = "LaTeX", timeout = 8000 }
+        )
       end
 
-      -- 失败：填 quickfix（file:line: message）并提示
-      local items, errs = {}, {}
-      for _, l in ipairs(lines) do
-        local file, lnum, text = l:match("^(.-):(%d+):%s*(.*)$")
-        if file and lnum then
-          local abs = file:sub(1, 1) == "/" and file or (root .. "/" .. file)
-          items[#items + 1] = { filename = abs, lnum = tonumber(lnum), text = text }
-          errs[#errs + 1] = l
-        end
+      local ok, err = pcall(handle_result)
+      if not ok then
+        vim.notify("LaTeX 编译结果处理失败: " .. tostring(err), vim.log.levels.ERROR, { title = "LaTeX" })
       end
-      if #items > 0 then
-        vim.fn.setqflist(items, "r")
+
+      local queued = pending[root]
+      pending[root] = nil
+      if queued then
+        vim.schedule(function()
+          M.compile(queued.main, queued.opts)
+        end)
       end
-      local msg = table.concat(vim.list_slice(errs, 1, 8), "\n")
-      if msg == "" then
-        msg = table.concat(vim.list_slice(lines, -8), "\n")
-      end
-      vim.notify(
-        "LaTeX 编译失败 (exit " .. code .. ")\n" .. msg,
-        vim.log.levels.ERROR,
-        { title = "LaTeX", timeout = 8000 }
-      )
     end,
   })
 
@@ -455,7 +503,7 @@ function M.setup()
     latex_preview().goto_page(page)
   end, { nargs = 1, desc = "跳转到 LaTeX 预览的指定页" })
 
-  -- 退出时清理
+  -- 退出时只清理等待中的定时器；正在运行的 detached latexmk 让它写完产物
   vim.api.nvim_create_autocmd("VimLeavePre", {
     group = grp,
     callback = function()
@@ -463,10 +511,7 @@ function M.setup()
         t:stop()
         t:close()
       end
-      for _, j in pairs(jobs) do
-        pcall(vim.fn.jobstop, j)
-      end
-      timers, jobs = {}, {}
+      timers, jobs, pending = {}, {}, {}
     end,
   })
 end
