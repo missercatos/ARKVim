@@ -16,12 +16,14 @@ local M = {}
 
 local uv = vim.uv or vim.loop
 
----@type table<string, integer> root -> job id
+---@type table<string, integer> main path -> job id
 local jobs = {}
----@type table<string, { main: string, opts: table }> root -> queued compile request
+---@type table<string, { main: string, opts: table }> main path -> queued compile request
 local pending = {}
----@type table<string, uv_timer_t> root -> debounce timer
+---@type table<string, uv_timer_t> main path -> debounce timer
 local timers = {}
+-- 最近一次编译请求的序号：避免多个主文件并行编译时，旧任务完成把预览切回去
+local latest_seq = 0
 
 --- 清理损坏的辅助文件（aux/out/toc），让下一次 latexmk 能从干净状态重跑
 ---@param main string
@@ -139,11 +141,8 @@ local function pdf_for(main)
     end)
     return matches[1]
   end
-  local pdfs = vim.fn.glob(root .. "/**/*.pdf", false, true)
-  table.sort(pdfs, function(a, b)
-    return vim.fn.getftime(a) > vim.fn.getftime(b)
-  end)
-  return pdfs[1]
+  -- 不要回退到目录里任意最新的 PDF：同目录可能有多个主文件（main.tex/new.tex）
+  return nil
 end
 
 --- 编译主文件
@@ -153,14 +152,19 @@ function M.compile(main, opts)
   opts = opts or {}
   main = vim.fn.fnamemodify(main, ":p")
   local root = vim.fs.dirname(main)
-
-  -- 取消同一目录里等待中的保存编译
-  if timers[root] then
-    timers[root]:stop()
+  local key = main
+  if not opts._seq then
+    latest_seq = latest_seq + 1
+    opts = vim.tbl_extend("keep", { _seq = latest_seq }, opts)
   end
-  -- 已有编译在跑时排队等待，不强杀 latexmk（中途杀掉会留下截断的 aux/out）
-  if jobs[root] then
-    pending[root] = { main = main, opts = opts }
+
+  -- 取消同一个主文件等待中的保存编译（同目录其他 .tex 的编译互不影响）
+  if timers[key] then
+    timers[key]:stop()
+  end
+  -- 同一个主文件已有编译在跑时排队等待，不强杀 latexmk（中途杀掉会留下截断的 aux/out）
+  if jobs[key] then
+    pending[key] = { main = main, opts = opts }
     return
   end
 
@@ -193,10 +197,10 @@ function M.compile(main, opts)
       end
     end,
     on_exit = function(_, code)
-      if jobs[root] ~= job then
+      if jobs[key] ~= job then
         return
       end
-      jobs[root] = nil
+      jobs[key] = nil
 
       local lines = {}
       for _, l in ipairs(out) do
@@ -212,14 +216,13 @@ function M.compile(main, opts)
           end
           local pdf = pdf_for(main)
           if pdf then
-            if opts.open then
-              latex_preview().show(main, pdf, {
+            local preview = latex_preview()
+            -- 手动编译强制打开预览；自动编译时若预览已打开：
+            -- 同一主文件刷新内容并保持当前页，不同主文件切换为编译出的新 PDF。
+            -- 只允许最新一次编译请求更新预览，避免旧任务晚完成把预览切回去。
+            if opts._seq == latest_seq and (opts.open or preview.is_open()) then
+              preview.show(main, pdf, {
                 source_win = opts.source_win,
-                keep_highlight = false,
-              })
-            elseif latex_preview().active_for(main) then
-              -- 保存自动编译：预览已打开时刷新当前页
-              latex_preview().show(main, pdf, {
                 keep_highlight = false,
               })
             end
@@ -239,8 +242,8 @@ function M.compile(main, opts)
         end
         if corrupt_aux and not opts._clean_retry then
           clean_aux(main)
-          if not pending[root] then
-            pending[root] = {
+          if not pending[key] then
+            pending[key] = {
               main = main,
               opts = vim.tbl_extend("force", {}, opts, { _clean_retry = true }),
             }
@@ -278,8 +281,8 @@ function M.compile(main, opts)
         vim.notify("LaTeX 编译结果处理失败: " .. tostring(err), vim.log.levels.ERROR, { title = "LaTeX" })
       end
 
-      local queued = pending[root]
-      pending[root] = nil
+      local queued = pending[key]
+      pending[key] = nil
       if queued then
         vim.schedule(function()
           M.compile(queued.main, queued.opts)
@@ -292,7 +295,7 @@ function M.compile(main, opts)
     vim.notify("无法启动 latexmk", vim.log.levels.ERROR, { title = "LaTeX" })
     return
   end
-  jobs[root] = job
+  jobs[key] = job
   if not opts.quiet then
     vim.notify("LaTeX 编译中…", vim.log.levels.INFO, { title = "LaTeX" })
   end
@@ -305,11 +308,11 @@ function M.compile_on_save(buf)
   if not main then
     return
   end
-  local root = vim.fs.dirname(main)
-  local timer = timers[root]
+  local key = vim.fn.fnamemodify(main, ":p")
+  local timer = timers[key]
   if not timer then
     timer = uv.new_timer()
-    timers[root] = timer
+    timers[key] = timer
   end
   timer:stop()
   timer:start(

@@ -809,6 +809,7 @@ function M.show(main, pdf, opts)
     S.rendered_pdf, S.rendered_page = nil, nil
     S.main, S.pdf = main, pdf
     S.page = 1
+    S.pages = 1
   end
 
   local pages, pw, ph = pdf_info(pdf)
