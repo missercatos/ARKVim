@@ -8,6 +8,61 @@ local function get_explorer_picker()
   return pickers and pickers[1]
 end
 
+local function picker_for_input_win(win)
+  local ok, pickers = pcall(function()
+    return Snacks.picker.get()
+  end)
+  if not ok then
+    return nil
+  end
+  for _, picker in ipairs(pickers) do
+    if picker.input and picker.input.win and picker.input.win.buf == win.buf then
+      return picker
+    end
+  end
+end
+
+local function picker_nav_reset_autocmd(win)
+  local buf = win.buf
+  if vim.b[buf].arkvim_picker_nav_bound then
+    return
+  end
+  vim.b[buf].arkvim_picker_nav_bound = true
+  local grp = vim.api.nvim_create_augroup("arkvim_picker_nav_" .. buf, { clear = true })
+  vim.api.nvim_create_autocmd({ "TextChangedI", "TextChanged", "InsertLeave" }, {
+    group = grp,
+    buffer = buf,
+    callback = function()
+      vim.b[buf].arkvim_picker_nav = false
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    group = grp,
+    buffer = buf,
+    once = true,
+    callback = function()
+      pcall(vim.api.nvim_del_augroup_by_id, grp)
+    end,
+  })
+end
+
+local function picker_nav_move(win, dir)
+  local mode = vim.api.nvim_get_mode().mode:sub(1, 1)
+  if mode == "i" and not vim.b[win.buf].arkvim_picker_nav then
+    return dir > 0 and "j" or "k"
+  end
+  local picker = picker_for_input_win(win)
+  if picker then
+    local actions = require("snacks.picker.actions")
+    if dir > 0 then
+      actions.list_down(picker)
+    else
+      actions.list_up(picker)
+    end
+  end
+  return ""
+end
+
 local function create_batch_win(cwd)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.bo[buf].buftype = "nofile"
@@ -62,6 +117,40 @@ return {
     "folke/snacks.nvim",
     opts = function(_, opts)
       opts.picker = vim.tbl_deep_extend("force", opts.picker or {}, {
+        win = {
+          input = {
+            keys = {
+              -- Tab 进入候选导航模式：不改输入、不改多选状态；之后 j/k 上下选择
+              ["<Tab>"] = {
+                function(win)
+                  picker_nav_reset_autocmd(win)
+                  vim.b[win.buf].arkvim_picker_nav = true
+                  return ""
+                end,
+                mode = { "i", "n" },
+                expr = true,
+                desc = "列表选择模式 (j/k 上下选择)",
+              },
+              -- 未进入导航模式时，输入模式下 j/k 仍正常输入字母
+              ["j"] = {
+                function(win)
+                  return picker_nav_move(win, 1)
+                end,
+                mode = { "i", "n" },
+                expr = true,
+                desc = "列表下一项",
+              },
+              ["k"] = {
+                function(win)
+                  return picker_nav_move(win, -1)
+                end,
+                mode = { "i", "n" },
+                expr = true,
+                desc = "列表上一项",
+              },
+            },
+          },
+        },
         sources = {
           explorer = {
             win = {
