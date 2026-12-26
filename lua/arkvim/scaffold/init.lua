@@ -38,13 +38,8 @@ function M.has_deps(fw)
 end
 
 -- ---------------------------------------------------------------------------
--- 选择窗口（搜索 + 分组列表 + 缺依赖标记）
+-- 选择窗口（Snacks picker：直接输入筛选，Tab 进入导航，j/k 上下选择）
 -- ---------------------------------------------------------------------------
-
-local LIST_HEIGHT = 30
-local WIN_WIDTH = 62
-local SEARCH_HEIGHT = 1
-local ns = vim.api.nvim_create_namespace("arkvim_picker")
 
 local LANG_ORDER = {
   java = 1, kotlin = 2, scala = 3, c = 4, cpp = 5,
@@ -76,163 +71,42 @@ end
 
 local function framework_picker(callback)
   sort_frameworks()
-  local all = M.frameworks
-  local filtered = vim.deepcopy(all)
-  local cursor = 1
-  local scroll_offset = 0
-  local search_text = ""
+  local items = {}
+  for _, fw in ipairs(M.frameworks) do
+    items[#items + 1] = {
+      text = fw.label .. "  [" .. fw.lang .. "]" .. dep_mark(fw),
+      framework = fw,
+    }
+  end
 
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].filetype = "arkvim-framework-picker"
-
-  local total_h = SEARCH_HEIGHT + 1 + LIST_HEIGHT
-  local win = vim.api.nvim_open_win(buf, true, {
-    relative = "editor",
-    width = WIN_WIDTH,
-    height = total_h,
-    row = math.floor((vim.o.lines - total_h) / 2),
-    col = math.floor((vim.o.columns - WIN_WIDTH) / 2),
-    style = "minimal",
-    border = "rounded",
-  })
-
-  local function apply_filter()
-    local q = search_text:lower()
-    filtered = {}
-    for _, f in ipairs(all) do
-      if q == "" or f.label:lower():find(q, 1, true) or f.lang:lower():find(q, 1, true) then
-        filtered[#filtered + 1] = f
+  Snacks.picker.pick({
+    source = "arkvim_scaffold",
+    title = "选择构建框架",
+    items = items,
+    preview = "none",
+    layout = { preview = false },
+    format = function(item)
+      local fw = item.framework
+      local ret = {
+        { fw.label, "SnacksPickerFile" },
+        { "  [" .. fw.lang .. "]", "Comment" },
+      }
+      if not M.has_deps(fw) then
+        ret[#ret + 1] = { "  ⚠ 缺依赖", "DiagnosticWarn" }
       end
-    end
-    cursor = 1
-    scroll_offset = 0
-  end
-
-  local function render()
-    local visible = math.min(LIST_HEIGHT, #filtered)
-    local sep = string.rep("─", WIN_WIDTH - 2)
-
-    local lines = { sep }
-    for i = scroll_offset + 1, math.min(scroll_offset + visible, #filtered) do
-      local f = filtered[i]
-      local mark = i == cursor and "> " or "  "
-      lines[#lines + 1] = mark .. f.label .. dep_mark(f)
-    end
-    while #lines < 1 + visible + 1 do
-      lines[#lines + 1] = ""
-    end
-
-    vim.api.nvim_buf_set_lines(buf, 1, -1, false, lines)
-
-    vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    vim.api.nvim_buf_add_highlight(buf, ns, "Comment", 0, 0, -1)
-
-    local hl_row = 1 + (cursor - scroll_offset)
-    if hl_row >= 2 and hl_row < 2 + visible then
-      vim.api.nvim_buf_add_highlight(buf, ns, "Visual", hl_row, 0, -1)
-    end
-
-    if search_text ~= "" then
-      local q = search_text:lower()
-      for i, f in ipairs(filtered) do
-        local row = i + 1
-        if row >= 2 and row < 2 + visible then
-          local label = f.label:lower()
-          local start_pos = 1
-          while start_pos <= #f.label do
-            local s, e = label:find(q, start_pos, true)
-            if not s then break end
-            local byte_start = vim.fn.byteidx(f.label, s - 1)
-            local byte_end = vim.fn.byteidx(f.label, e - 1) + vim.api.nvim_strwidth(f.label:sub(e, e))
-            vim.api.nvim_buf_add_highlight(buf, ns, "Search", row, byte_start, byte_end)
-            start_pos = e + 1
-          end
-        end
+      return ret
+    end,
+    confirm = function(picker, item)
+      if not item or not item.framework then
+        return
       end
-    end
-  end
-
-  local function move(delta)
-    cursor = math.max(1, math.min(#filtered, cursor + delta))
-    local visible = math.min(LIST_HEIGHT, #filtered)
-    if cursor <= scroll_offset then
-      scroll_offset = cursor - 1
-    elseif cursor > scroll_offset + visible then
-      scroll_offset = cursor - visible
-    end
-    render()
-  end
-
-  local function select()
-    local chosen = filtered[cursor]
-    if vim.api.nvim_win_is_valid(win) then
-      vim.api.nvim_win_close(win, true)
-    end
-    if chosen then callback(chosen) end
-  end
-
-  local function cancel()
-    if vim.api.nvim_win_is_valid(win) then
-      vim.api.nvim_win_close(win, true)
-    end
-  end
-
-  local km = { buffer = buf, silent = true, nowait = true, noremap = true }
-
-  vim.api.nvim_create_autocmd("TextChangedI", {
-    buffer = buf,
-    callback = function()
-      local first_line = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
-      search_text = first_line
-      apply_filter()
-      render()
+      local chosen = item.framework
+      picker:close()
+      vim.schedule(function()
+        callback(chosen)
+      end)
     end,
   })
-
-  local function to_insert()
-    vim.cmd("startinsert!")
-    pcall(vim.api.nvim_win_set_cursor, win, { 1, vim.api.nvim_strwidth(vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]) })
-  end
-
-  local function to_nav()
-    vim.cmd("stopinsert!")
-    local row = math.min(cursor - scroll_offset, vim.api.nvim_buf_line_count(buf))
-    pcall(vim.api.nvim_win_set_cursor, win, { math.max(1, row + 1), 0 })
-    render()
-  end
-
-  vim.keymap.set("i", "<Esc>", to_nav, km)
-  vim.keymap.set("i", "<CR>", function() vim.cmd("stopinsert"); select() end, km)
-  vim.keymap.set("i", "<C-s>", function() vim.cmd("stopinsert"); select() end, km)
-  vim.keymap.set("i", "<C-q>", function() vim.cmd("stopinsert"); cancel() end, km)
-  vim.keymap.set("i", "<Down>", function() to_nav(); move(1) end, km)
-  vim.keymap.set("i", "<Up>", function() to_nav(); move(-1) end, km)
-
-  vim.keymap.set("n", "j", function() move(1) end, km)
-  vim.keymap.set("n", "<Down>", function() move(1) end, km)
-  vim.keymap.set("n", "k", function() move(-1) end, km)
-  vim.keymap.set("n", "<Up>", function() move(-1) end, km)
-  vim.keymap.set("n", "<C-d>", function() move(7) end, km)
-  vim.keymap.set("n", "<C-u>", function() move(-7) end, km)
-  vim.keymap.set("n", "G", function() cursor = #filtered; scroll_offset = math.max(0, #filtered - LIST_HEIGHT); render() end, km)
-  vim.keymap.set("n", "gg", function() cursor = 1; scroll_offset = 0; render() end, km)
-  vim.keymap.set("n", "<CR>", select, km)
-  vim.keymap.set("n", "<Space>", select, km)
-  vim.keymap.set("n", "q", cancel, km)
-  vim.keymap.set("n", "<Esc>", cancel, km)
-  vim.keymap.set("n", "i", to_insert, km)
-  vim.keymap.set("n", "/", function()
-    search_text = ""
-    vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "" })
-    apply_filter()
-    render()
-    to_insert()
-  end, km)
-
-  to_insert()
-  render()
 end
 
 -- ---------------------------------------------------------------------------
