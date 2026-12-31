@@ -59,6 +59,10 @@ return {
       extra.setup()
       require("arkvim.leetcode_logo").install()
       opts.hooks = opts.hooks or {}
+      opts.hooks.enter = opts.hooks.enter or {}
+      table.insert(opts.hooks.enter, function()
+        extra.patch_stats_menu()
+      end)
       opts.hooks.question_enter = opts.hooks.question_enter or {}
       table.insert(opts.hooks.question_enter, function(q)
         extra.on_question(q)
@@ -98,6 +102,9 @@ return {
 
       local leetcode = require("leetcode")
       local cmd = require("leetcode.command")
+
+      -- 统计页日历使用当前主题色板渐变色
+      opts.theme = vim.tbl_deep_extend("force", opts.theme or {}, extra.calendar_theme())
 
       -- 先 setup：non_standalone 插件会在这里覆盖 leetcode.start，必须等它覆盖完再包装
       leetcode.setup(opts)

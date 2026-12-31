@@ -472,6 +472,37 @@ end
 
 -- 把题面图片强绑定到显示题面 buffer 的所有窗口：
 -- 每次窗口布局/滚动/切换都重新计算，窗口不再显示该 buffer 时立即移除图片。
+local function floating_overlay_rects()
+  local rects = {}
+  local tab = vim.api.nvim_get_current_tabpage()
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    if vim.api.nvim_win_is_valid(win) then
+      local cfg = vim.api.nvim_win_get_config(win)
+      if cfg.relative ~= "" or vim.fn.win_gettype(win) == "popup" then
+        local info = vim.fn.getwininfo(win)[1]
+        if info and info.winrow and info.wincol and info.width and info.height then
+          rects[#rects + 1] = {
+            top = info.winrow,
+            left = info.wincol,
+            bottom = info.winrow + info.height - 1,
+            right = info.wincol + info.width - 1,
+          }
+        end
+      end
+    end
+  end
+  return rects
+end
+
+local function rect_overlaps_any(rect, overlays)
+  for _, o in ipairs(overlays) do
+    if not (rect.bottom < o.top or rect.top > o.bottom or rect.right < o.left or rect.left > o.right) then
+      return true
+    end
+  end
+  return false
+end
+
 local function place_description_images(buf)
   local entry = state.images[buf]
   if not entry then
@@ -482,6 +513,7 @@ local function place_description_images(buf)
     return
   end
   local desired = {}
+  local overlays = floating_overlay_rects()
   if #entry.items > 0 then
     for _, win in ipairs(buf_windows(buf)) do
       local info = vim.fn.getwininfo(win)[1]
@@ -499,15 +531,23 @@ local function place_description_images(buf)
               if sp and sp.row and sp.row >= base_row and sp.row <= bottom then
                 if sp.row + item.rows - 1 <= bottom then
                   local col = base_col + math.max(0, math.floor((width - item.cols) / 2))
-                  desired[#desired + 1] = {
-                    key = tostring(win) .. ":" .. tostring(item.id or item.line_start),
-                    win = win,
-                    row = sp.row,
-                    col = col,
-                    width = item.cols,
-                    height = item.rows,
-                    data = item.data,
+                  local rect = {
+                    top = sp.row,
+                    left = col,
+                    bottom = sp.row + item.rows - 1,
+                    right = col + item.cols - 1,
                   }
+                  if not rect_overlaps_any(rect, overlays) then
+                    desired[#desired + 1] = {
+                      key = tostring(win) .. ":" .. tostring(item.id or item.line_start),
+                      win = win,
+                      row = sp.row,
+                      col = col,
+                      width = item.cols,
+                      height = item.rows,
+                      data = item.data,
+                    }
+                  end
                 end
               end
             end
@@ -2622,6 +2662,154 @@ function M.on_question(q)
     update_page_winbar(q)
     M.render_description_images(q)
   end)
+end
+
+function M.calendar_theme()
+  local ok, theme = pcall(require, "arkvim.theme")
+  local ok2, settings_mod = pcall(require, "arkvim.settings")
+  local tcfg = {}
+  if ok2 then
+    tcfg = (settings_mod.get().theme or {})
+  end
+  local accent
+  if ok then
+    local palette = theme.read_palette(tcfg.palette)
+    if palette and #palette > 0 then
+      for _, c in ipairs(palette) do
+        if type(c) == "string" and #c == 7 and c:match("^#%x%x%x%x%x%x$") then
+          accent = c
+        end
+      end
+      if palette[math.min(2, #palette)] and #palette >= 2 then
+        accent = palette[2]
+      elseif palette[1] then
+        accent = palette[1]
+      end
+    end
+  end
+  accent = accent or "#7aa2f7"
+  local bg = (tcfg.colors and tcfg.colors.cursorline) or "#1f2335"
+  local function hex2rgb(h)
+    return tonumber(h:sub(2, 3), 16) or 0, tonumber(h:sub(4, 5), 16) or 0, tonumber(h:sub(6, 7), 16) or 0
+  end
+  local function blend(a, b, t)
+    local ar, ag, ab = hex2rgb(a)
+    local br, bg2, bb = hex2rgb(b)
+    local function mix(x, y)
+      return math.floor(x + (y - x) * t + 0.5)
+    end
+    return string.format("#%02x%02x%02x", mix(ar, br), mix(ag, bg2), mix(ab, bb))
+  end
+  local colors = {}
+  colors.calendar_0 = { fg = blend(bg, accent, 0.18) }
+  for i = 10, 100, 10 do
+    local ratio = 0.28 + (i / 100) * 0.72
+    colors["calendar_" .. i] = { fg = blend(bg, accent, ratio) }
+  end
+  return colors
+end
+
+local stats_patched = false
+local function patch_stats_classes()
+  if stats_patched then
+    return
+  end
+  local ok_solved, solved = pcall(require, "leetcode-ui.lines.solved")
+  if ok_solved and solved then
+    solved.progress_bar = function(self, width, solved_count, total_count, difficulty)
+      local Line = require("leetcode-ui.line")
+      local utils = require("leetcode-ui.utils")
+      local line = Line()
+      local solved_len = math.ceil(width * (solved_count / math.max(total_count, 1)))
+      solved_len = math.max(0, math.min(width, solved_len))
+      for _ = 1, solved_len do
+        line:append("󰝤", utils.diff_to_hl(difficulty))
+      end
+      for _ = 1, width - solved_len do
+        line:append("󰝤", utils.diff_to_hl(difficulty) .. "_alt")
+      end
+      return line
+    end
+  end
+  local ok_cal, calendar = pcall(require, "leetcode-ui.lines.calendar")
+  if ok_cal and calendar then
+    local function square_hl(count, max_count)
+      local perc = (count / math.max(max_count, 1)) * 100
+      local num = math.min(100, math.ceil(perc / 10) * 10)
+      return ("leetcode_calendar_%d"):format(num)
+    end
+    calendar.handle_weekdays = function(self)
+      if self.curr_time > self.threshold then
+        return
+      end
+      local curr = os.date("*t", self.curr_time)
+      local count = self:get_submission(curr) or 0
+      local NuiText = require("nui.text")
+      local text = NuiText("◼", square_hl(count, self.max_sub_count))
+      self.calendar_lines[curr.wday]:append(text)
+      self.curr_time = self.curr_time + (60 * 60 * 24)
+    end
+    -- 标准 GitHub/LeetCode 风格：7 行 × 53 列均匀方格，不再按月份分块产生长短不一的空隙
+    calendar.handle_res = function(self, res)
+      self:clear()
+      self.calendar = res.calendar
+      local data = res.calendar.submission_calendar or {}
+      local counts, max_count, last_year_sub = {}, 0, 0
+      for ts, count in pairs(data) do
+        local d = os.date("*t", tonumber(ts))
+        local key = string.format("%04d-%02d-%02d", d.year, d.month, d.day)
+        counts[key] = count
+        max_count = math.max(max_count, count)
+        last_year_sub = last_year_sub + count
+      end
+      self.max_sub_count = max_count
+      self.last_year_sub_count = last_year_sub
+
+      local Line = require("leetcode-ui.line")
+      local NuiText = require("nui.text")
+      local weeks = 53
+      local now = os.date("*t")
+      local today_ts = os.time({ year = now.year, month = now.month, day = now.day, hour = 12 })
+      -- 当前周的周日作为最后一列
+      local start_ts = today_ts - (now.wday - 1) * 86400 - (weeks - 1) * 7 * 86400
+      self.calendar_lines = {}
+      for r = 1, 7 do
+        self.calendar_lines[r] = Line()
+      end
+      for w = 0, weeks - 1 do
+        for r = 1, 7 do
+          local ts = start_ts + (w * 7 + (r - 1)) * 86400
+          local d = os.date("*t", ts)
+          local key = string.format("%04d-%02d-%02d", d.year, d.month, d.day)
+          local count = counts[key] or 0
+          self.calendar_lines[r]:append(NuiText("◼", square_hl(count, max_count)))
+        end
+      end
+      self:handle_submissions()
+      for _, line in ipairs(self.calendar_lines) do
+        self:append(line):endl()
+      end
+      _Lc_state.menu:draw()
+    end
+  end
+  if ok_solved and ok_cal then
+    stats_patched = true
+  end
+end
+
+function M.patch_stats_menu()
+  local ok_menu, Menu = pcall(require, "leetcode-ui.renderer.menu")
+  if ok_menu and Menu and not Menu._arkvim_stats_wrapped then
+    Menu._arkvim_stats_wrapped = true
+    local orig = Menu.set_page
+    Menu.set_page = function(self, name, ...)
+      local res = orig(self, name, ...)
+      if name == "stats" then
+        patch_stats_classes()
+      end
+      return res
+    end
+  end
 end
 
 function M.setup()
