@@ -85,6 +85,8 @@ vim.api.nvim_create_autocmd("User", {
     require("arkvim.dirs").setup()
     -- 调试：<leader>dR 调试整个项目 / :ArkDebug（补 Kotlin 等缺失的 DAP 配置）
     require("arkvim.dap").setup()
+    -- Markdown 渲染控制：<leader>fm 手动开关，插入模式自动关闭
+    require("arkvim.markdown_render").setup()
   end,
 })
 

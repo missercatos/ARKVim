@@ -5,6 +5,14 @@
 -- 补全菜单的 j/k 导航模式状态：
 -- 菜单打开时按 Tab 激活，之后 j/k 上下选择；未激活时 j/k 正常输入字母。
 local nav = { active = false, buf = nil, row = nil, col = nil }
+-- 命令行补全导航模式：Tab 激活后 j/k 上下选择，Enter 接受并执行
+local cmd_nav = false
+local function cmdnav_activate()
+  cmd_nav = true
+end
+local function cmdnav_reset()
+  cmd_nav = false
+end
 local function nav_activate()
   local cur = vim.api.nvim_win_get_cursor(0)
   nav.active = true
@@ -50,6 +58,22 @@ return {
         pattern = "BlinkCmpHide",
         callback = nav_reset,
       })
+      -- 命令行补全：离开/修改 cmdline（且不是选择动作）时退出导航模式
+      vim.api.nvim_create_autocmd({ "CmdlineEnter", "CmdlineLeave" }, {
+        group = grp,
+        callback = cmdnav_reset,
+      })
+      vim.api.nvim_create_autocmd("CmdlineChanged", {
+        group = grp,
+        callback = function()
+          if not cmd_nav then
+            return
+          end
+          -- 只有用户真正改动文本（不是 select_next/select_prev）才重置；
+          -- select 动作在 auto_insert=false 下不会改文本，因此这里可安全重置。
+          cmdnav_reset()
+        end,
+      })
     end,
     opts = {
       keymap = {
@@ -87,6 +111,77 @@ return {
         },
         -- 保持 blink 原生的接受逻辑（菜单或 ghost text 可见时都能接受）
         ["<CR>"] = { "select_and_accept", "fallback" },
+      },
+      cmdline = {
+        enabled = true,
+        keymap = {
+          preset = "cmdline",
+          ["<Right>"] = false,
+          ["<Left>"] = false,
+          -- Tab 进入导航模式，不自动向下/接受；之后 j/k 上下选择，Enter 接受并执行
+          ["<Tab>"] = {
+            function(cmp)
+              cmdnav_activate()
+              if not cmp.is_menu_visible() then
+                pcall(function()
+                  cmp.show()
+                end)
+              end
+              if cmp.is_menu_visible() then
+                return cmp.select_next()
+              end
+              return true
+            end,
+            "fallback",
+          },
+          ["<S-Tab>"] = {
+            function(cmp)
+              if cmp.is_menu_visible() then
+                cmdnav_activate()
+                return cmp.select_prev()
+              end
+              return false
+            end,
+            "fallback",
+          },
+          ["j"] = {
+            function(cmp)
+              if cmd_nav and cmp.is_menu_visible() then
+                return cmp.select_next()
+              end
+              return false
+            end,
+            "fallback",
+          },
+          ["k"] = {
+            function(cmp)
+              if cmd_nav and cmp.is_menu_visible() then
+                return cmp.select_prev()
+              end
+              return false
+            end,
+            "fallback",
+          },
+          ["<CR>"] = {
+            function(cmp)
+              -- 没有按 Tab 进入补全选择时，回车直接执行原样输入的命令（例如 :q 就只是 :q）
+              if cmd_nav and cmp.is_menu_visible() then
+                return cmp.select_accept_and_enter()
+              end
+              return false
+            end,
+            "fallback",
+          },
+        },
+        completion = {
+          list = { selection = { preselect = false, auto_insert = false } },
+          menu = {
+            auto_show = function(ctx)
+              return vim.fn.getcmdtype() == ":"
+            end,
+          },
+          ghost_text = { enabled = true },
+        },
       },
       sources = {
         providers = {

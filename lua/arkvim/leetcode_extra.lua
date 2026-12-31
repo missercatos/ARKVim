@@ -25,6 +25,7 @@ local supported_cache
 local apply_description_images
 local update_page_winbar
 local buffer_keymaps
+local refresh_records_after_submit
 
 local function setup_highlights()
   vim.api.nvim_set_hl(0, "LeetCodeLang", { fg = "#7aa2f7", bg = "#24283b", bold = true })
@@ -40,6 +41,14 @@ local function setup_highlights()
   vim.api.nvim_set_hl(0, "LeetResultWarn", { fg = "#e0af68", bold = true })
   vim.api.nvim_set_hl(0, "LeetResultInfo", { fg = "#7aa2f7" })
   vim.api.nvim_set_hl(0, "LeetResultDim", { fg = "#a9b1d6" })
+  vim.api.nvim_set_hl(0, "LeetCodeRecordsTitle", { link = "Title" })
+  vim.api.nvim_set_hl(0, "LeetCodeRecordsHeader", { link = "Function" })
+  vim.api.nvim_set_hl(0, "LeetCodeRecordsBorder", { link = "Comment" })
+  vim.api.nvim_set_hl(0, "LeetCodeRecordsDim", { link = "Comment" })
+  vim.api.nvim_set_hl(0, "LeetCodeRecordsInfo", { link = "DiagnosticInfo" })
+  vim.api.nvim_set_hl(0, "LeetCodeRecordsRateOk", { link = "DiagnosticOk" })
+  vim.api.nvim_set_hl(0, "LeetCodeRecordsRateWarn", { link = "DiagnosticWarn" })
+  vim.api.nvim_set_hl(0, "LeetCodeRecordsRateErr", { link = "DiagnosticError" })
 end
 
 ---------------------------------------------------------------------------
@@ -92,8 +101,12 @@ local function find_question_by_buf(buf)
       return q
     end
     local pg = state.pages[q]
-    if pg and pg.sol_buf == buf then
-      return q
+    if pg and pg.items then
+      for _, it in ipairs(pg.items) do
+        if it.buf == buf then
+          return q
+        end
+      end
     end
   end
 end
@@ -425,64 +438,136 @@ local function ensure_image(url, cb)
 end
 
 local function clear_placed_images(entry)
+  for _, p in ipairs(entry.placements or {}) do
+    pcall(vim.ui.img.del, p.id)
+  end
+  entry.placements = {}
   for _, id in ipairs(entry.ids or {}) do
     pcall(vim.ui.img.del, id)
   end
   entry.ids = {}
 end
 
-local function place_description_images(buf, win)
+local function buf_windows(buf)
+  local wins = {}
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    return wins
+  end
+  local tab = vim.api.nvim_get_current_tabpage()
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
+      local cfg = vim.api.nvim_win_get_config(win)
+      if cfg.relative == "" then
+        wins[#wins + 1] = win
+      end
+    end
+  end
+  return wins
+end
+
+local function first_buf_window(buf)
+  local wins = buf_windows(buf)
+  return wins[1]
+end
+
+-- 把题面图片强绑定到显示题面 buffer 的所有窗口：
+-- 每次窗口布局/滚动/切换都重新计算，窗口不再显示该 buffer 时立即移除图片。
+local function place_description_images(buf)
   local entry = state.images[buf]
-  if not entry or #entry.items == 0 then
+  if not entry then
     return
   end
-  clear_placed_images(entry)
-  entry.ids = {}
-  if not (win and vim.api.nvim_win_is_valid(win)) then
+  if not vim.api.nvim_buf_is_valid(buf) then
+    clear_placed_images(entry)
     return
   end
-  if vim.api.nvim_win_get_buf(win) ~= buf then
-    return
-  end
-  if vim.api.nvim_win_get_tabpage(win) ~= vim.api.nvim_get_current_tabpage() then
-    return
-  end
-  local info = vim.fn.getwininfo(win)[1]
-  if not info then
-    return
-  end
-  local pos = vim.fn.win_screenpos(win)
-  if not pos or pos[1] <= 0 or pos[2] <= 0 then
-    return
-  end
-  local textoff = info.textoff or 0
-  local width = vim.api.nvim_win_get_width(win) - textoff
-  local height = vim.api.nvim_win_get_height(win)
-  if width < 5 or height < 2 then
-    return
-  end
-  local base_row, base_col = pos[1], pos[2] + textoff
-  local bottom = base_row + height - 1
-  for _, item in ipairs(entry.items) do
-    if item.data and item.cols > 0 and item.rows > 0 then
-      local sp = vim.fn.screenpos(win, item.line_start, 1)
-      if sp and sp.row and sp.row > 0 and sp.row >= base_row and sp.row <= bottom then
-        if sp.row + item.rows - 1 <= bottom then
-          local col = base_col + math.max(0, math.floor((width - item.cols) / 2))
-          local ok, id = pcall(vim.ui.img.set, item.data, {
-            row = sp.row,
-            col = col,
-            width = item.cols,
-            height = item.rows,
-            zindex = 12,
-          })
-          if ok and type(id) == "number" then
-            entry.ids[#entry.ids + 1] = id
+  local desired = {}
+  if #entry.items > 0 then
+    for _, win in ipairs(buf_windows(buf)) do
+      local info = vim.fn.getwininfo(win)[1]
+      local pos = info and vim.fn.win_screenpos(win) or nil
+      if info and pos and pos[1] > 0 and pos[2] > 0 then
+        local textoff = info.textoff or 0
+        local width = vim.api.nvim_win_get_width(win) - textoff
+        local height = vim.api.nvim_win_get_height(win)
+        if width >= 5 and height >= 2 then
+          local base_row, base_col = pos[1], pos[2] + textoff
+          local bottom = base_row + height - 1
+          for _, item in ipairs(entry.items) do
+            if item.data and item.cols > 0 and item.rows > 0 then
+              local sp = vim.fn.screenpos(win, item.line_start, 1)
+              if sp and sp.row and sp.row >= base_row and sp.row <= bottom then
+                if sp.row + item.rows - 1 <= bottom then
+                  local col = base_col + math.max(0, math.floor((width - item.cols) / 2))
+                  desired[#desired + 1] = {
+                    key = tostring(win) .. ":" .. tostring(item.id or item.line_start),
+                    win = win,
+                    row = sp.row,
+                    col = col,
+                    width = item.cols,
+                    height = item.rows,
+                    data = item.data,
+                  }
+                end
+              end
+            end
           end
         end
       end
     end
   end
+
+  local old = {}
+  for _, p in ipairs(entry.placements or {}) do
+    old[p.key] = p
+  end
+  local new = {}
+  for _, d in ipairs(desired) do
+    local p = old[d.key]
+    if p and p.win == d.win and p.row == d.row and p.col == d.col and p.width == d.width and p.height == d.height then
+      old[d.key] = nil
+      new[#new + 1] = p
+    else
+      if p then
+        pcall(vim.ui.img.del, p.id)
+        old[d.key] = nil
+      end
+      local ok, id = pcall(vim.ui.img.set, d.data, {
+        row = d.row,
+        col = d.col,
+        width = d.width,
+        height = d.height,
+        zindex = 12,
+      })
+      if ok and type(id) == "number" then
+        d.id = id
+        new[#new + 1] = d
+      end
+    end
+  end
+  for _, p in pairs(old) do
+    pcall(vim.ui.img.del, p.id)
+  end
+  entry.placements = new
+end
+
+local image_refresh_scheduled = false
+local function schedule_all_images()
+  if image_refresh_scheduled then
+    return
+  end
+  image_refresh_scheduled = true
+  vim.schedule(function()
+    image_refresh_scheduled = false
+    for buf, entry in pairs(state.images) do
+      if vim.api.nvim_buf_is_valid(buf) then
+        place_description_images(buf)
+      else
+        clear_placed_images(entry)
+        state.images[buf] = nil
+      end
+    end
+  end)
 end
 
 local function ensure_image_autocmds(buf, q)
@@ -492,28 +577,10 @@ local function ensure_image_autocmds(buf, q)
   end
   local grp = vim.api.nvim_create_augroup("arkvim_leetcode_img_" .. buf, { clear = true })
   entry.augroup = grp
-  local function schedule_place()
-    vim.schedule(function()
-      if not vim.api.nvim_buf_is_valid(buf) then
-        return
-      end
-      local win = q.description and q.description.winid
-      if win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
-        place_description_images(buf, win)
-      end
-    end)
-  end
   vim.api.nvim_create_autocmd(
-    { "WinScrolled", "WinResized", "VimResized", "BufWinEnter", "WinEnter" },
-    { group = grp, buffer = buf, callback = schedule_place }
+    { "WinScrolled", "WinResized", "VimResized", "BufWinEnter", "WinEnter", "BufWinLeave" },
+    { group = grp, buffer = buf, callback = schedule_all_images }
   )
-  vim.api.nvim_create_autocmd("VimResized", {
-    group = grp,
-    callback = function()
-      cell_cache = nil
-      schedule_place()
-    end,
-  })
   vim.api.nvim_create_autocmd({ "BufWipeout", "BufDelete" }, {
     group = grp,
     buffer = buf,
@@ -545,7 +612,7 @@ function M.render_description_images(q)
   end
   local entry = state.images[buf]
   if not entry then
-    entry = { gen = 0, items = {}, ids = {}, augroup = nil }
+    entry = { gen = 0, items = {}, placements = {}, ids = {}, augroup = nil }
     state.images[buf] = entry
     ensure_image_autocmds(buf, q)
   end
@@ -598,12 +665,17 @@ apply_description_images = function(q, buf, win, found, results, gen)
   if not entry or entry.gen ~= gen then
     return
   end
-  local info = vim.fn.getwininfo(win)[1]
+  local target_win = (win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf and win)
+    or first_buf_window(buf)
+  if not target_win then
+    return
+  end
+  local info = vim.fn.getwininfo(target_win)[1]
   if not info then
     return
   end
   local textoff = info.textoff or 0
-  local avail_cols = math.max(20, vim.api.nvim_win_get_width(win) - textoff - 2)
+  local avail_cols = math.max(20, vim.api.nvim_win_get_width(target_win) - textoff - 2)
   local cell = cell_size()
   local items = {}
   local old_mod = vim.api.nvim_get_option_value("modifiable", { buf = buf })
@@ -631,8 +703,9 @@ apply_description_images = function(q, buf, win, found, results, gen)
         for i = 1, rows do
           blanks[i] = ""
         end
-        vim.api.nvim_buf_set_lines(buf, f.line - 1, f.line, false, { "🖼 图片", unpack(blanks) })
+        vim.api.nvim_buf_set_lines(buf, f.line - 1, f.line, false, { " 图片", unpack(blanks) })
         items[#items + 1] = {
+          id = idx,
           line_start = f.line + 1,
           cols = cols,
           rows = rows,
@@ -647,7 +720,7 @@ apply_description_images = function(q, buf, win, found, results, gen)
     return a.line_start < b.line_start
   end)
   entry.items = items
-  place_description_images(buf, win)
+  place_description_images(buf)
 end
 
 local function wrap_description(q)
@@ -714,7 +787,7 @@ local function format_result(item, q)
     title = item._ and item._.title or "Result"
     title = str(title):gsub("^%S+%s+", "")
   end
-  add((success and "✔ " or "✘ ") .. str(title), success and "LeetResultOk" or "LeetResultErr")
+  add((success and " " or " ") .. str(title), success and "LeetResultOk" or "LeetResultErr")
 
   local total = tonumber(not is_nil(item.total_testcases) and item.total_testcases or nil)
   local correct = tonumber(not is_nil(item.total_correct) and item.total_correct or nil)
@@ -965,7 +1038,7 @@ local function show_result_popup(q, lines, hls)
   pcall(vim.api.nvim_set_option_value, "modifiable", false, { buf = buf })
   apply_highlights(buf, lines, hls)
 
-  local success = lines[1] and lines[1]:find("✔") ~= nil
+  local success = lines[1] and (lines[1]:find("") ~= nil or lines[1]:find("✔") ~= nil)
   local title = success and " 测试通过 " or " 测试结果 "
   local ok, win = pcall(vim.api.nvim_open_win, buf, true, {
     relative = "editor",
@@ -1124,6 +1197,14 @@ local function configure_panel_bufs(q, p)
   map(res_buf, "n", "<Tab>", function()
     focus_win(p.tc_win)
   end, "切到测试用例")
+  for _, buf in ipairs({ tc_buf, res_buf }) do
+    map(buf, "n", "<S-h>", function()
+      M.switch_right(q, -1)
+    end, "上一个题目")
+    map(buf, "n", "<S-l>", function()
+      M.switch_right(q, 1)
+    end, "下一个题目")
+  end
 end
 
 local function open_panel(q)
@@ -1212,7 +1293,7 @@ local function open_panel(q)
   }))
   win_set_opts(right, vim.tbl_extend("force", {}, base_wo, {
     cursorline = false,
-    winbar = "%#LeetCodePanelTitle# ⚡ 输出结果 %=%#LeetCodePanelKey# <C-r> 刷新测试  <Tab> 测试用例  q 关闭 %*",
+    winbar = "%#LeetCodePanelTitle#  输出结果 %=%#LeetCodePanelKey# <C-r> 刷新测试  <Tab> 测试用例  q 关闭 %*",
     winhighlight = "Normal:NormalFloat,FloatBorder:FloatBorder",
   }))
   configure_panel_bufs(q, p)
@@ -1235,8 +1316,20 @@ local function toggle_panel(q)
   end
 end
 
+local function has_code_section(q)
+  local ok, range = pcall(function()
+    return q:editor_section_range("code")
+  end)
+  -- 插件里 complete = start_i and end_i，成功时是数字行号而不是布尔 true
+  return ok and range and range.complete and true or false
+end
+
 function M.run_question(q, submit)
   if not q then
+    return
+  end
+  if not has_code_section(q) then
+    vim.notify("代码缺少 @leet start / @leet end 标记，按 <leader>fr 重置代码为初始状态", vim.log.levels.WARN, { title = "leetcode.nvim" })
     return
   end
   local p = open_panel(q)
@@ -1245,8 +1338,21 @@ function M.run_question(q, submit)
   end
   p.last_submit = submit and true or false
   panel_result_set(q, {
-    submit and "⏳ 正在提交..." or "⏳ 正在运行测试...",
+    submit and " 正在提交..." or " 正在运行测试...",
   }, { "LeetResultInfo" })
+  local Runner = require("leetcode.runner")
+  Runner:init(q):run(submit)
+end
+
+function M.run_direct(q, submit)
+  if not q then
+    return
+  end
+  if not has_code_section(q) then
+    vim.notify("代码缺少 @leet start / @leet end 标记，按 <leader>fr 重置代码为初始状态", vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
+  end
+  vim.notify(submit and "正在提交..." or "正在运行测试...", vim.log.levels.INFO, { title = "leetcode.nvim" })
   local Runner = require("leetcode.runner")
   Runner:init(q):run(submit)
 end
@@ -1259,104 +1365,318 @@ local function notify_result(q, item)
     panel_result_set(q, lines, hls)
   end
   show_result_popup(q, lines, hls)
+  if item._ and item._.submission then
+    vim.defer_fn(function()
+      if q and q.winid and vim.api.nvim_win_is_valid(q.winid) then
+        refresh_records_after_submit(q)
+      end
+    end, 250)
+  end
 end
 
 
 ---------------------------------------------------------------------------
--- 题目/题解页面
+-- 左侧多页面：题目 / 多个题解 / 多个提交记录（每个左侧分屏窗口独立切换）
 ---------------------------------------------------------------------------
 
 local function ensure_page_state(q)
   local pg = state.pages[q]
-  if not pg then
-    pg = { page = "question" }
+  if not pg or not pg.items then
+    pg = { items = {}, active_by_win = {} }
     state.pages[q] = pg
+  end
+  pg.active_by_win = pg.active_by_win or {}
+  local desc_buf = q and q.description and q.description.bufnr
+  if desc_buf and vim.api.nvim_buf_is_valid(desc_buf) then
+    local found
+    for _, it in ipairs(pg.items) do
+      if it.kind == "question" then
+        found = it
+        break
+      end
+    end
+    if found then
+      found.buf = desc_buf
+      found.label = "题目"
+    else
+      table.insert(pg.items, 1, { kind = "question", buf = desc_buf, label = "题目" })
+    end
   end
   return pg
 end
 
-local function has_solution(q)
+local function is_left_buf(q, buf)
   local pg = state.pages[q]
-  return pg ~= nil and pg.sol_buf ~= nil and vim.api.nvim_buf_is_valid(pg.sol_buf)
-end
-
-update_page_winbar = function(q)
-  local win = q and q.description and q.description.winid
-  if not (win and vim.api.nvim_win_is_valid(win)) then
-    return
+  if not (pg and pg.items) then
+    return false
   end
-  local pg = state.pages[q]
-  local active = pg and pg.page or "question"
-  local function tab(label, name)
-    if active == name then
-      return "%#LeetCodeTabActive# " .. label .. " × %*"
+  for _, it in ipairs(pg.items) do
+    if it.buf == buf then
+      return true
     end
-    return "%#LeetCodeTabInactive# " .. label .. " × %*"
   end
-  local bar
-  if has_solution(q) then
-    bar = " "
-      .. tab("题目", "question")
-      .. " "
-      .. tab("题解", "solution")
-      .. " %=%#LeetCodePanelKey# <S-h>/<S-l> 切换  <leader>bd 关闭 %*"
-  else
-    bar = " " .. tab("题目", "question") .. " %=%#LeetCodePanelKey# <S-l>/<leader>fq 题解 %*"
-  end
-  pcall(vim.api.nvim_set_option_value, "winbar", bar, { win = win })
+  return false
 end
 
-local function show_page(q, page)
-  local desc = q and q.description
-  local win = desc and desc.winid
-  if not (win and vim.api.nvim_win_is_valid(win)) then
-    return
+local function left_windows(q)
+  local pg = state.pages[q]
+  local wins = {}
+  if not (pg and pg.items) then
+    return wins
   end
+  local setbuf = {}
+  for _, it in ipairs(pg.items) do
+    if it.buf and vim.api.nvim_buf_is_valid(it.buf) then
+      setbuf[it.buf] = true
+    end
+  end
+  local tab = vim.api.nvim_get_current_tabpage()
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative == "" then
+      if setbuf[vim.api.nvim_win_get_buf(win)] then
+        wins[#wins + 1] = win
+      end
+    end
+  end
+  return wins
+end
+
+local function preferred_left_win(q)
+  local cur = vim.api.nvim_get_current_win()
+  if vim.api.nvim_win_is_valid(cur) and is_left_buf(q, vim.api.nvim_win_get_buf(cur)) then
+    return cur
+  end
+  local wins = left_windows(q)
+  if #wins > 0 then
+    return wins[1]
+  end
+  if q and q.description and q.description.winid and vim.api.nvim_win_is_valid(q.description.winid) then
+    return q.description.winid
+  end
+end
+
+local function index_of_item(pg, item)
+  for i, it in ipairs(pg.items) do
+    if it == item then
+      return i
+    end
+  end
+end
+
+local function active_item_for_win(q, win)
   local pg = ensure_page_state(q)
-  if page == "solution" and not has_solution(q) then
-    page = "question"
+  if #pg.items == 0 then
+    return nil, nil
   end
-  local target = page == "solution" and pg.sol_buf or desc.bufnr
-  if not (target and vim.api.nvim_buf_is_valid(target)) then
-    page = "question"
-    target = desc.bufnr
-  end
-  if page == "solution" then
-    local entry = state.images[desc.bufnr]
-    if entry then
-      clear_placed_images(entry)
+  if win and vim.api.nvim_win_is_valid(win) then
+    local stored = pg.active_by_win[win]
+    local idx = stored and index_of_item(pg, stored)
+    if idx then
+      return stored, idx
     end
+    local buf = vim.api.nvim_win_get_buf(win)
+    for i, it in ipairs(pg.items) do
+      if it.buf == buf then
+        pg.active_by_win[win] = it
+        return it, i
+      end
+    end
+  end
+  local fallback = pg.items[1]
+  if win then
+    pg.active_by_win[win] = fallback
+  end
+  return fallback, 1
+end
+
+local function current_page(q)
+  local win = preferred_left_win(q)
+  local item = active_item_for_win(q, win)
+  return item
+end
+
+update_page_winbar = function(q, target_win)
+  local pg = state.pages[q]
+  if not (pg and pg.items) then
+    return
+  end
+  local wins = {}
+  if target_win and vim.api.nvim_win_is_valid(target_win) then
+    wins = { target_win }
+  else
+    wins = left_windows(q)
+  end
+  for _, win in ipairs(wins) do
+    local active = active_item_for_win(q, win)
+    local parts = {}
+    for _, it in ipairs(pg.items) do
+      local hl = it == active and "LeetCodeTabActive" or "LeetCodeTabInactive"
+      parts[#parts + 1] = "%#" .. hl .. "# " .. (it.label or "页面") .. " × %*"
+    end
+    local bar = " " .. table.concat(parts, " ")
+      .. " %=%#LeetCodePanelKey# <S-h>/<S-l> 切换  <leader>bd 关闭 %*"
+    pcall(vim.api.nvim_set_option_value, "winbar", bar, { win = win })
+  end
+end
+
+local function show_page_index(q, idx, target_win)
+  local pg = ensure_page_state(q)
+  if #pg.items == 0 then
+    return
+  end
+  idx = math.max(1, math.min(idx, #pg.items))
+  local item = pg.items[idx]
+  local win = target_win
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    win = preferred_left_win(q)
+  end
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return
   end
   pcall(vim.api.nvim_set_option_value, "winfixbuf", false, { win = win })
-  pcall(vim.api.nvim_win_set_buf, win, target)
+  pcall(vim.api.nvim_win_set_buf, win, item.buf)
   pcall(vim.api.nvim_set_option_value, "winfixbuf", true, { win = win })
-  pg.page = page
-  update_page_winbar(q)
-  if page == "question" then
+  pg.active_by_win[win] = item
+  if item.kind == "question" then
     vim.schedule(function()
-      if win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == desc.bufnr then
-        place_description_images(desc.bufnr, win)
-      end
+      place_description_images(item.buf)
     end)
+  else
+    vim.schedule(schedule_all_images)
   end
+  update_page_winbar(q, win)
 end
 
-local function delete_solution_page(q)
-  local pg = state.pages[q]
-  if not (pg and pg.sol_buf) then
+local function next_page_label(pg, kind, base)
+  local n = 0
+  for _, it in ipairs(pg.items) do
+    if it.kind == kind then
+      n = n + 1
+    end
+  end
+  return base .. (n + 1)
+end
+
+local function create_markdown_page(q, kind, label, title, lines, meta, target_win)
+  local pg = ensure_page_state(q)
+  local buf = vim.api.nvim_create_buf(false, true)
+  buf_set_opts(buf, {
+    buftype = "nofile",
+    bufhidden = "hide",
+    swapfile = false,
+    buflisted = false,
+    modifiable = true,
+  })
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  pcall(vim.api.nvim_set_option_value, "modifiable", false, { buf = buf })
+  pcall(function()
+    require("lazy").load({ plugins = { "render-markdown.nvim" } })
+  end)
+  pcall(vim.api.nvim_set_option_value, "filetype", "markdown", { buf = buf })
+  pcall(vim.api.nvim_set_option_value, "modified", false, { buf = buf })
+  local item = { kind = kind, buf = buf, label = label, title = title }
+  if meta then
+    for k, v in pairs(meta) do
+      item[k] = v
+    end
+  end
+  table.insert(pg.items, item)
+  buffer_keymaps(buf, q)
+  show_page_index(q, #pg.items, target_win)
+  update_page_winbar(q)
+  pcall(function()
+    require("arkvim.markdown_render").enable_buf(buf)
+  end)
+  return item
+end
+
+local function disp_width(s)
+  return vim.fn.strdisplaywidth(s)
+end
+
+local function pad_cell(s, width)
+  s = str(s)
+  local w = disp_width(s)
+  if w > width then
+    local out = s
+    while disp_width(out) > width - 1 and #out > 0 do
+      out = vim.fn.strcharpart(out, 0, math.max(0, vim.fn.strchars(out) - 1))
+    end
+    s = out .. "…"
+    w = disp_width(s)
+  end
+  return s .. string.rep(" ", math.max(0, width - w))
+end
+
+local function create_records_page(q, label, title, lines, segments, target_win)
+  local pg = ensure_page_state(q)
+  local buf = vim.api.nvim_create_buf(false, true)
+  buf_set_opts(buf, {
+    buftype = "nofile",
+    bufhidden = "hide",
+    swapfile = false,
+    buflisted = false,
+    modifiable = true,
+  })
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  pcall(vim.api.nvim_set_option_value, "modifiable", false, { buf = buf })
+  pcall(vim.api.nvim_set_option_value, "filetype", "leetcode_records", { buf = buf })
+  pcall(vim.api.nvim_set_option_value, "modified", false, { buf = buf })
+  local item = { kind = "records", buf = buf, label = label, title = title }
+  table.insert(pg.items, item)
+  buffer_keymaps(buf, q)
+  show_page_index(q, #pg.items, target_win)
+  update_page_winbar(q)
+  local ns = vim.api.nvim_create_namespace("arkvim_leetcode_records")
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for _, seg in ipairs(segments or {}) do
+    if seg.row and seg.text and seg.hl then
+      pcall(vim.api.nvim_buf_set_extmark, buf, ns, seg.row, seg.col or 0, {
+        end_row = seg.row,
+        end_col = (seg.col or 0) + #seg.text,
+        hl_group = seg.hl,
+      })
+    end
+  end
+  return item
+end
+
+local function delete_page_item(q, idx)
+  local pg = ensure_page_state(q)
+  local item = pg.items[idx]
+  if not item or item.kind == "question" then
     return
   end
-  local sol = pg.sol_buf
-  pg.sol_buf = nil
-  pg.sol_slug = nil
-  pg.sol_title = nil
-  pg.page = "question"
-  show_page(q, "question")
-  if vim.api.nvim_buf_is_valid(sol) then
-    pcall(vim.api.nvim_buf_delete, sol, { force = true })
+  local affected = {}
+  local setbuf = {}
+  for _, it in ipairs(pg.items) do
+    setbuf[it.buf] = true
+  end
+  local tab = vim.api.nvim_get_current_tabpage()
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == item.buf then
+      affected[#affected + 1] = win
+    end
+  end
+  local new_item = pg.items[idx - 1] or pg.items[idx + 1] or pg.items[1]
+  table.remove(pg.items, idx)
+  local new_idx = index_of_item(pg, new_item) or 1
+  -- 清理所有窗口对旧 item 的引用
+  for win, active in pairs(pg.active_by_win) do
+    if active == item or not index_of_item(pg, active) then
+      pg.active_by_win[win] = pg.items[new_idx]
+    end
+  end
+  for _, win in ipairs(affected) do
+    if vim.api.nvim_win_is_valid(win) then
+      show_page_index(q, new_idx, win)
+    end
+  end
+  if item.buf and vim.api.nvim_buf_is_valid(item.buf) then
+    pcall(vim.api.nvim_buf_delete, item.buf, { force = true })
   end
   update_page_winbar(q)
-  vim.notify("题解页面已删除", vim.log.levels.INFO, { title = "leetcode.nvim" })
+  vim.notify("已删除页面: " .. (item.label or item.title or "页面"), vim.log.levels.INFO, { title = "leetcode.nvim" })
 end
 
 local function exit_question_page(q)
@@ -1381,18 +1701,39 @@ local function exit_question_page(q)
 end
 
 local function delete_current_page(q)
-  local pg = state.pages[q]
   local cur = vim.api.nvim_get_current_buf()
-  if pg and pg.sol_buf and vim.api.nvim_buf_is_valid(pg.sol_buf) and cur == pg.sol_buf then
-    delete_solution_page(q)
-  elseif pg and pg.page == "solution" and has_solution(q) then
-    delete_solution_page(q)
-  else
-    exit_question_page(q)
+  local pg = ensure_page_state(q)
+  for i, it in ipairs(pg.items) do
+    if it.buf == cur and it.kind ~= "question" then
+      delete_page_item(q, i)
+      return
+    end
   end
+  exit_question_page(q)
 end
 
-local function open_solution_article(q, node)
+local function build_solution_lines(title, author, content)
+  local lines = {}
+  lines[#lines + 1] = "# " .. str(title)
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "> 来源: leetcode.cn · 作者: " .. str(author ~= "" and author or "anonymous")
+  lines[#lines + 1] = "> <S-h>/<S-l> 切换本窗口页面 · <leader>fq 继续打开题解 · <leader>fs 提交记录 · <leader>bd 删除本页"
+  lines[#lines + 1] = ""
+  for _, l in ipairs(split_lines(content or "")) do
+    lines[#lines + 1] = l
+  end
+  return lines
+end
+
+local function open_solution_article(q, node, target_win)
+  local pg = ensure_page_state(q)
+  target_win = target_win or preferred_left_win(q)
+  for i, it in ipairs(pg.items) do
+    if it.kind == "solution" and it.slug == node.slug then
+      show_page_index(q, i, target_win)
+      return
+    end
+  end
   local utils = require("leetcode.api.utils")
   local query = [[
     query solutionArticle($slug: String) {
@@ -1412,43 +1753,44 @@ local function open_solution_article(q, node)
     vim.notify("题解内容为空", vim.log.levels.WARN, { title = "leetcode.nvim" })
     return
   end
-  local pg = ensure_page_state(q)
-  local buf = pg.sol_buf
-  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
-    buf = vim.api.nvim_create_buf(false, true)
-    buf_set_opts(buf, {
-      buftype = "nofile",
-      bufhidden = "hide",
-      swapfile = false,
-      buflisted = false,
-      modifiable = true,
-    })
-  else
-    pcall(vim.api.nvim_set_option_value, "modifiable", true, { buf = buf })
+  local title = art.title or node.title or "题解"
+  local author = node.author or ""
+  local lines = build_solution_lines(title, author, art.content or "")
+  local label = next_page_label(pg, "solution", "题解")
+  create_markdown_page(q, "solution", label, title, lines, { slug = node.slug, author = author }, target_win)
+  vim.notify("已打开题解: " .. str(title), vim.log.levels.INFO, { title = "leetcode.nvim" })
+end
+
+local function refresh_solution_item(q, item)
+  if not (item and item.slug) then
+    return
   end
-  local lines = {}
-  lines[#lines + 1] = "# " .. str(art.title or node.title or "题解")
-  lines[#lines + 1] = ""
-  lines[#lines + 1] = "> 来源: leetcode.cn · 作者: " .. str(node.author ~= "" and node.author or "anonymous")
-  lines[#lines + 1] = "> <S-h> 返回题目 · <leader>fq 选择题解 · <leader>bd 关闭题解"
-  lines[#lines + 1] = ""
-  for _, l in ipairs(split_lines(art.content or "")) do
-    lines[#lines + 1] = l
+  local utils = require("leetcode.api.utils")
+  vim.notify("正在刷新题解...", vim.log.levels.INFO, { title = "leetcode.nvim" })
+  local res, err = utils.query([[query solutionArticle($slug: String) { solutionArticle(slug: $slug, orderBy: DEFAULT) { title content } }]], { slug = item.slug })
+  if err or not res or not res.data or res.data.solutionArticle == nil or res.data.solutionArticle == vim.NIL then
+    vim.notify("刷新题解失败: " .. tostring(err and err.msg or "unknown"), vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
   end
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  pcall(vim.api.nvim_set_option_value, "modifiable", false, { buf = buf })
-  pcall(vim.api.nvim_set_option_value, "filetype", "markdown", { buf = buf })
-  pcall(vim.api.nvim_set_option_value, "modified", false, { buf = buf })
-  pg.sol_buf = buf
-  pg.sol_slug = node.slug
-  pg.sol_title = art.title or node.title
-  buffer_keymaps(buf, q)
-  show_page(q, "solution")
-  vim.notify("已打开题解: " .. str(pg.sol_title), vim.log.levels.INFO, { title = "leetcode.nvim" })
+  local art = res.data.solutionArticle
+  local title = art.title or item.title or "题解"
+  local lines = build_solution_lines(title, item.author or "", art.content or "")
+  if item.buf and vim.api.nvim_buf_is_valid(item.buf) then
+    pcall(vim.api.nvim_set_option_value, "modifiable", true, { buf = item.buf })
+    vim.api.nvim_buf_set_lines(item.buf, 0, -1, false, lines)
+    pcall(vim.api.nvim_set_option_value, "modifiable", false, { buf = item.buf })
+    pcall(vim.api.nvim_set_option_value, "modified", false, { buf = item.buf })
+    item.title = title
+    pcall(function()
+      require("arkvim.markdown_render").enable_buf(item.buf)
+    end)
+  end
+  vim.notify("题解已刷新", vim.log.levels.INFO, { title = "leetcode.nvim" })
 end
 
 local function open_solution_picker(q)
   local utils = require("leetcode.api.utils")
+  local target_win = preferred_left_win(q)
   vim.notify("正在获取题解列表...", vim.log.levels.INFO, { title = "leetcode.nvim" })
   local query = [[
     query questionSolutionArticles($questionSlug: String!, $skip: Int, $first: Int, $orderBy: SolutionArticleOrderBy) {
@@ -1511,15 +1853,235 @@ local function open_solution_picker(q)
       confirm = function(p, item)
         p:close()
         vim.schedule(function()
-          open_solution_article(q, item.item)
+          open_solution_article(q, item.item, target_win)
         end)
       end,
     },
   })
 end
 
-function M.open_solution_article(q, node)
-  return open_solution_article(q, node)
+local function fetch_all_submissions(q, max_count)
+  max_count = max_count or 100
+  local utils = require("leetcode.api.utils")
+  local query = [[
+    query submissionList($offset: Int!, $limit: Int!, $lastKey: String, $questionSlug: String!) {
+      submissionList(offset: $offset, limit: $limit, lastKey: $lastKey, questionSlug: $questionSlug) {
+        lastKey
+        hasNext
+        submissions {
+          id
+          title
+          status
+          statusDisplay
+          lang
+          langName: langVerboseName
+          runtime
+          memory
+          timestamp
+          url
+          isPending
+          frontendId
+        }
+      }
+    }
+  ]]
+  local all = {}
+  local offset = 0
+  local lastKey = ""
+  local hasNext = true
+  local truncated = false
+  local pages = 0
+  while hasNext do
+    pages = pages + 1
+    if pages > 10 or #all >= max_count then
+      truncated = true
+      break
+    end
+    local res, err = utils.query(query, {
+      offset = offset,
+      limit = 20,
+      lastKey = lastKey,
+      questionSlug = q.q.title_slug,
+    })
+    if err or not res or not res.data then
+      return nil, err and err.msg or "获取提交记录失败"
+    end
+    local box = res.data.submissionList
+    if box == nil or box == vim.NIL then
+      return {}
+    end
+    for _, s in ipairs(box.submissions or {}) do
+      all[#all + 1] = s
+    end
+    offset = #all
+    hasNext = box.hasNext == true
+    lastKey = box.lastKey
+    if is_nil(lastKey) then
+      break
+    end
+  end
+  return all, nil, truncated
+end
+
+local function build_records_render(q, subs, truncated)
+  local total = #subs
+  local ac = 0
+  for _, s in ipairs(subs) do
+    if s.status == "AC" or s.statusDisplay == "Accepted" then
+      ac = ac + 1
+    end
+  end
+  local rate = total > 0 and (ac * 100.0 / total) or 0
+
+  local utils = require("leetcode.utils")
+  local qtitle = utils.translate(q.q.title, q.q.translated_title)
+  local lines = {}
+  local segments = {}
+  local function add_line(parts, whole_hl)
+    local row = #lines
+    local line = ""
+    if type(parts) == "string" then
+      lines[#lines + 1] = parts
+      if whole_hl then
+        segments[#segments + 1] = { row = row, col = 0, text = parts, hl = whole_hl }
+      end
+      return
+    end
+    for _, seg in ipairs(parts) do
+      local text = str(seg[1])
+      if seg[2] then
+        segments[#segments + 1] = { row = row, col = #line, text = text, hl = seg[2] }
+      end
+      line = line .. text
+    end
+    lines[#lines + 1] = line
+  end
+
+  add_line({
+    { "提交记录", "LeetCodeRecordsTitle" },
+    { "  ·  " .. str(q.q.frontend_id) .. ". " .. str(qtitle), "LeetCodeRecordsDim" },
+  })
+  local rate_hl = rate >= 50 and "LeetCodeRecordsRateOk" or (rate >= 20 and "LeetCodeRecordsRateWarn" or "LeetCodeRecordsRateErr")
+  add_line({
+    { "成功率 ", "LeetCodeRecordsDim" },
+    { ("%.1f%%"):format(rate), rate_hl },
+    { ("   (%d/%d)"):format(ac, total), "LeetCodeRecordsDim" },
+    { truncated and ("   仅统计最近 " .. total .. " 次提交") or "", "LeetCodeRecordsDim" },
+  })
+  add_line("")
+
+  local widths = { 4, 18, 20, 12, 10, 10 }
+  local header = {
+    { pad_cell("#", widths[1]), "LeetCodeRecordsHeader" },
+    { pad_cell("时间", widths[2]), "LeetCodeRecordsHeader" },
+    { pad_cell("状态", widths[3]), "LeetCodeRecordsHeader" },
+    { pad_cell("语言", widths[4]), "LeetCodeRecordsHeader" },
+    { pad_cell("用时", widths[5]), "LeetCodeRecordsHeader" },
+    { pad_cell("内存", widths[6]), "LeetCodeRecordsHeader" },
+  }
+  add_line(header)
+  local total_w = 4 + 18 + 20 + 12 + 10 + 10
+  add_line(string.rep("─", total_w), "LeetCodeRecordsBorder")
+
+  for i, s in ipairs(subs) do
+    local ok = s.status == "AC" or s.statusDisplay == "Accepted"
+    local pending = s.isPending and s.isPending ~= "Not Pending"
+    local ts = tonumber(s.timestamp)
+    local time = ts and os.date("%Y-%m-%d %H:%M", ts) or "-"
+    local status_text = str(s.statusDisplay or s.status or "-")
+    if pending then
+      status_text = "判题中"
+    end
+    local icon = pending and "" or (ok and "" or "")
+    local status_hl = pending and "LeetCodeRecordsDim" or (ok and "LeetCodeRecordsRateOk" or "LeetCodeRecordsRateErr")
+    add_line({
+      { pad_cell(i, widths[1]), "LeetCodeRecordsDim" },
+      { pad_cell(time, widths[2]), "LeetCodeRecordsDim" },
+      { pad_cell(icon .. " " .. status_text, widths[3]), status_hl },
+      { pad_cell(s.langName or s.lang or "-", widths[4]), "LeetCodeRecordsDim" },
+      { pad_cell(s.runtime or "-", widths[5]), "LeetCodeRecordsInfo" },
+      { pad_cell(s.memory or "-", widths[6]), "LeetCodeRecordsInfo" },
+    })
+  end
+  if total == 0 then
+    add_line("")
+    add_line({ { "暂无提交记录", "LeetCodeRecordsDim" } })
+  end
+  return lines, segments, rate, ac, total
+end
+
+local function apply_records_to_buf(buf, lines, segments)
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    return
+  end
+  pcall(vim.api.nvim_set_option_value, "modifiable", true, { buf = buf })
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  pcall(vim.api.nvim_set_option_value, "modifiable", false, { buf = buf })
+  pcall(vim.api.nvim_set_option_value, "modified", false, { buf = buf })
+  local ns = vim.api.nvim_create_namespace("arkvim_leetcode_records")
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for _, seg in ipairs(segments or {}) do
+    if seg.row and seg.text and seg.hl then
+      pcall(vim.api.nvim_buf_set_extmark, buf, ns, seg.row, seg.col or 0, {
+        end_row = seg.row,
+        end_col = (seg.col or 0) + #seg.text,
+        hl_group = seg.hl,
+      })
+    end
+  end
+end
+
+local function refresh_records_item(q, item)
+  if not (item and item.buf and vim.api.nvim_buf_is_valid(item.buf)) then
+    return
+  end
+  vim.notify("正在刷新提交记录...", vim.log.levels.INFO, { title = "leetcode.nvim" })
+  local subs, err, truncated = fetch_all_submissions(q, 100)
+  if subs == nil then
+    vim.notify("刷新提交记录失败: " .. tostring(err or "unknown"), vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
+  end
+  local lines, segments = build_records_render(q, subs, truncated)
+  apply_records_to_buf(item.buf, lines, segments)
+  vim.notify("提交记录已刷新", vim.log.levels.INFO, { title = "leetcode.nvim" })
+end
+
+local function open_submissions_page(q)
+  local target_win = preferred_left_win(q)
+  vim.notify("正在获取提交记录...", vim.log.levels.INFO, { title = "leetcode.nvim" })
+  local subs, err, truncated = fetch_all_submissions(q, 100)
+  if subs == nil then
+    vim.notify("获取提交记录失败: " .. tostring(err or "unknown"), vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
+  end
+  local lines, segments, rate, ac, total = build_records_render(q, subs, truncated)
+  local pg = ensure_page_state(q)
+  local label = next_page_label(pg, "records", "记录")
+  create_records_page(q, label, "提交记录", lines, segments, target_win)
+  vim.notify(("已打开提交记录（成功率 %.1f%%，%d/%d）"):format(rate, ac, total), vim.log.levels.INFO, { title = "leetcode.nvim" })
+end
+
+refresh_records_after_submit = function(q)
+  local pg = state.pages[q]
+  local targets = {}
+  if pg and pg.items then
+    for _, it in ipairs(pg.items) do
+      if it.kind == "records" then
+        targets[#targets + 1] = it
+      end
+    end
+  end
+  if #targets > 0 then
+    for _, it in ipairs(targets) do
+      refresh_records_item(q, it)
+    end
+  else
+    open_submissions_page(q)
+  end
+end
+
+function M.open_solution_article(q, node, target_win)
+  return open_solution_article(q, node, target_win)
 end
 
 function M.open_solution(q)
@@ -1527,16 +2089,81 @@ function M.open_solution(q)
   if not q then
     return
   end
-  local pg = state.pages[q]
-  if has_solution(q) then
-    if pg and pg.page == "solution" then
-      open_solution_picker(q)
-    else
-      show_page(q, "solution")
-    end
-  else
-    open_solution_picker(q)
+  open_solution_picker(q)
+end
+
+function M.open_submissions(q)
+  q = q or current_question()
+  if not q then
+    return
   end
+  open_submissions_page(q)
+end
+
+function M.switch_left(q, dir)
+  q = q or current_question()
+  if not q then
+    return
+  end
+  local pg = ensure_page_state(q)
+  local n = #pg.items
+  if n <= 1 then
+    return
+  end
+  local target_win = vim.api.nvim_get_current_win()
+  if not (vim.api.nvim_win_is_valid(target_win) and is_left_buf(q, vim.api.nvim_win_get_buf(target_win))) then
+    target_win = preferred_left_win(q)
+  end
+  if not (target_win and vim.api.nvim_win_is_valid(target_win)) then
+    return
+  end
+  local _, idx = active_item_for_win(q, target_win)
+  idx = idx or 1
+  local next_idx = ((idx - 1 + dir) % n) + 1
+  if next_idx ~= idx then
+    show_page_index(q, next_idx, target_win)
+  end
+end
+
+function M.switch_right(q, dir)
+  q = q or current_question()
+  if not q then
+    return
+  end
+  local utils = require("leetcode.utils")
+  local tabs = utils.question_tabs()
+  if #tabs <= 1 then
+    return
+  end
+  table.sort(tabs, function(a, b)
+    return vim.api.nvim_tabpage_get_number(a.tabpage) < vim.api.nvim_tabpage_get_number(b.tabpage)
+  end)
+  local cur_tab = q.winid and vim.api.nvim_win_is_valid(q.winid) and vim.api.nvim_win_get_tabpage(q.winid) or vim.api.nvim_get_current_tabpage()
+  local cur_idx = 1
+  for i, t in ipairs(tabs) do
+    if t.tabpage == cur_tab or t.question == q then
+      cur_idx = i
+      break
+    end
+  end
+  local target_idx = ((cur_idx - 1 + dir) % #tabs) + 1
+  local target = tabs[target_idx]
+  if not target or not target.question then
+    return
+  end
+  local newq = target.question
+  local old_panel_open = panel_valid(q) ~= nil
+  pcall(vim.api.nvim_set_current_tabpage, target.tabpage)
+  if not (newq.winid and vim.api.nvim_win_is_valid(newq.winid)) then
+    return
+  end
+  if old_panel_open and not panel_valid(newq) then
+    open_panel(newq)
+  end
+  focus_win(newq.winid)
+  M.update_winbar(newq)
+  update_page_winbar(newq)
+  vim.notify("当前题目: " .. str(newq.q.frontend_id) .. ". " .. str(newq.q.translated_title or newq.q.title), vim.log.levels.INFO, { title = "leetcode.nvim" })
 end
 
 function M.switch_page(q, page)
@@ -1544,11 +2171,22 @@ function M.switch_page(q, page)
   if not q then
     return
   end
-  if page == "solution" and not has_solution(q) then
-    M.open_solution(q)
+  local pg = ensure_page_state(q)
+  local win = preferred_left_win(q)
+  if page == "question" or page == 1 then
+    show_page_index(q, 1, win)
     return
   end
-  show_page(q, page)
+  if type(page) == "number" then
+    show_page_index(q, page, win)
+  elseif type(page) == "string" then
+    for i, it in ipairs(pg.items) do
+      if it.kind == page then
+        show_page_index(q, i, win)
+        return
+      end
+    end
+  end
 end
 
 function M.is_leetcode_buffer(buf)
@@ -1556,7 +2194,7 @@ function M.is_leetcode_buffer(buf)
     buf = vim.api.nvim_get_current_buf()
   end
   local ft = vim.bo[buf].filetype
-  if ft == "leetcode.nvim" or ft == "leetcode_testcase" or ft == "leetcode_result" then
+  if ft == "leetcode.nvim" or ft == "leetcode_testcase" or ft == "leetcode_result" or ft == "leetcode_records" then
     return true
   end
   for _, q in ipairs(current_questions()) do
@@ -1568,8 +2206,12 @@ function M.is_leetcode_buffer(buf)
       return true
     end
     local pg = state.pages[q]
-    if pg and pg.sol_buf == buf then
-      return true
+    if pg and pg.items then
+      for _, it in ipairs(pg.items) do
+        if it.buf == buf then
+          return true
+        end
+      end
     end
   end
   if _Lc_state and _Lc_state.menu and _Lc_state.menu.bufnr == buf then
@@ -1602,24 +2244,50 @@ buffer_keymaps = function(buf, q)
   local function map(lhs, rhs, desc)
     vim.keymap.set("n", lhs, rhs, { buffer = buf, silent = true, nowait = true, desc = desc })
   end
+  local function refresh_context()
+    if buf == q.bufnr then
+      M.reset_code(q)
+      return
+    end
+    local pg = state.pages[q]
+    if pg and pg.items then
+      for _, it in ipairs(pg.items) do
+        if it.buf == buf then
+          M.refresh_page(q, it)
+          return
+        end
+      end
+    end
+    M.refresh(q)
+  end
   map("<leader>ft", function()
     toggle_panel(q)
   end, "打开/关闭 LeetCode 测试面板")
   map("<leader>fl", function()
     M.choose_language(q)
   end, "切换 LeetCode 语言")
-  map("<leader>fr", function()
-    M.refresh(q)
-  end, "刷新 LeetCode 题目")
+  map("<leader>fr", refresh_context, "代码区重置代码 / 左侧刷新当前页面")
+  map("<leader>fx", function()
+    M.run_direct(q, false)
+  end, "运行测试（不打开终端）")
+  map("<leader>fc", function()
+    M.run_direct(q, true)
+  end, "提交代码（不打开终端）")
   map("<leader>fT", function()
     M.timer_menu()
   end, "LeetCode 计时器")
   map("<leader>fk", function()
     M.show_last_result(q)
   end, "查看上次 LeetCode 结果")
+  map("<leader>fm", function()
+    require("arkvim.markdown_render").toggle()
+  end, "Markdown 渲染开关")
   map("<leader>fq", function()
     M.open_solution(q)
-  end, "查看题解")
+  end, "打开题解（可开多个）")
+  map("<leader>fs", function()
+    M.open_submissions(q)
+  end, "查看提交记录（可开多个）")
   map("<leader>ff", function()
     local ok, cmd = pcall(require, "leetcode.command")
     if ok then
@@ -1635,12 +2303,27 @@ buffer_keymaps = function(buf, q)
   map("<leader>|", function()
     vim.cmd("belowright vsplit")
   end, "垂直分屏")
+  local function switch_side(dir)
+    local cur = vim.api.nvim_get_current_buf()
+    local pg = state.pages[q]
+    if pg and pg.items then
+      for _, it in ipairs(pg.items) do
+        if it.buf == cur then
+          -- 光标在左侧（题目/题解/提交记录页）：切换同一题目的左侧页面
+          M.switch_left(q, dir)
+          return
+        end
+      end
+    end
+    -- 光标在右侧编码区：切换题目
+    M.switch_right(q, dir)
+  end
   map("<S-h>", function()
-    M.switch_page(q, "question")
-  end, "切换到题目页")
+    switch_side(-1)
+  end, "左侧切换页面 / 右侧切换上一题")
   map("<S-l>", function()
-    M.switch_page(q, "solution")
-  end, "切换到题解页")
+    switch_side(1)
+  end, "左侧切换页面 / 右侧切换下一题")
   -- which-key 分组：LeetCode 缓冲区只显示自己的 space 菜单
   if not vim.b[buf].arkvim_leet_wk_groups then
     local ok, wk = pcall(require, "which-key")
@@ -1653,6 +2336,52 @@ buffer_keymaps = function(buf, q)
         })
       end)
     end
+  end
+  -- buffer 是之后动态创建/绑定 keymap 的，强制刷新 which-key 的缓存和 <Space> trigger，
+  -- 否则在题面/题解页按 space 不会有任何反应。
+  local function refresh_wk(attempt)
+    if not vim.api.nvim_buf_is_valid(buf) then
+      return
+    end
+    local ok_buf, Buf = pcall(require, "which-key.buf")
+    if ok_buf then
+      local ok = pcall(Buf.get, { buf = buf, mode = "n", update = true })
+      if ok then
+        return
+      end
+    end
+    -- which-key 刚启动时 setup 是异步的，失败就稍后重试
+    if (attempt or 0) < 12 then
+      vim.defer_fn(function()
+        refresh_wk((attempt or 0) + 1)
+      end, 350)
+    end
+  end
+  vim.schedule(function()
+    refresh_wk(0)
+  end)
+end
+
+function M.save_code(q)
+  q = q or current_question()
+  if not q then
+    return
+  end
+  local buf = q.bufnr
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    vim.notify("没有可保存的代码 buffer", vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
+  end
+  local name = vim.api.nvim_buf_get_name(buf)
+  local ok, err = pcall(function()
+    vim.api.nvim_buf_call(buf, function()
+      vim.cmd("silent write")
+    end)
+  end)
+  if ok then
+    vim.notify("已保存代码: " .. vim.fn.fnamemodify(name, ":t"), vim.log.levels.INFO, { title = "leetcode.nvim" })
+  else
+    vim.notify("保存代码失败: " .. tostring(err), vim.log.levels.WARN, { title = "leetcode.nvim" })
   end
 end
 
@@ -1701,6 +2430,43 @@ function M.choose_language(q)
   end)
 end
 
+function M.refresh_page(q, item)
+  if not (q and item) then
+    return
+  end
+  if item.kind == "question" then
+    M.refresh(q)
+  elseif item.kind == "solution" then
+    refresh_solution_item(q, item)
+  elseif item.kind == "records" then
+    refresh_records_item(q, item)
+  end
+end
+
+function M.reset_code(q)
+  q = q or current_question()
+  if not q then
+    return
+  end
+  local buf = q.bufnr
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    return
+  end
+  local ok, err = pcall(function()
+    q:editor_reset()
+    vim.api.nvim_buf_call(buf, function()
+      vim.cmd("silent write")
+    end)
+  end)
+  if ok then
+    pcall(vim.api.nvim_set_option_value, "modified", false, { buf = buf })
+    M.attach_code_buffer(buf, q)
+    vim.notify("已重置代码为初始状态并保存", vim.log.levels.INFO, { title = "leetcode.nvim" })
+  else
+    vim.notify("重置代码失败: " .. tostring(err), vim.log.levels.WARN, { title = "leetcode.nvim" })
+  end
+end
+
 function M.refresh(q)
   if not q then
     return
@@ -1725,6 +2491,9 @@ function M.refresh(q)
   end
   M.attach_code_buffer(q.bufnr, q)
   M.update_winbar(q)
+  if update_page_winbar then
+    update_page_winbar(q)
+  end
   vim.notify("题目已刷新", vim.log.levels.INFO, { title = "leetcode.nvim" })
 end
 
@@ -1756,7 +2525,19 @@ function M.on_question(q)
         if content ~= nil then
           return content
         end
-        return orig_content(self, ...)
+        local ret = orig_content(self, ...)
+        if ret ~= nil and ret ~= "" then
+          return ret
+        end
+        local lines = {}
+        for _, case in ipairs(q.q.testcase_list or {}) do
+          for s in vim.gsplit(str(case), "\n", { trimempty = true }) do
+            if s ~= "" then
+              lines[#lines + 1] = s
+            end
+          end
+        end
+        return table.concat(lines, "\n")
       end
     end
 
@@ -1811,8 +2592,12 @@ function M.on_question(q)
         callback = function()
           close_panel(q)
           local pg = state.pages[q]
-          if pg and pg.sol_buf and vim.api.nvim_buf_is_valid(pg.sol_buf) then
-            pcall(vim.api.nvim_buf_delete, pg.sol_buf, { force = true })
+          if pg and pg.items then
+            for _, it in ipairs(pg.items) do
+              if it.kind ~= "question" and it.buf and vim.api.nvim_buf_is_valid(it.buf) then
+                pcall(vim.api.nvim_buf_delete, it.buf, { force = true })
+              end
+            end
           end
           state.pages[q] = nil
           state.last_results[q] = nil
@@ -1847,7 +2632,7 @@ function M.setup()
   state.setup_done = true
 
   local grp = vim.api.nvim_create_augroup("arkvim_leetcode_extra", { clear = true })
-  vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter", "FileType" }, {
+  vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter", "WinEnter", "WinNew", "FileType" }, {
     group = grp,
     callback = function(ev)
       local q = find_question_by_buf(ev.buf)
@@ -1861,17 +2646,25 @@ function M.setup()
         update_page_winbar(q)
       else
         local pg = state.pages[q]
-        if pg and pg.sol_buf == ev.buf then
-          buffer_keymaps(ev.buf, q)
-          update_page_winbar(q)
+        if pg and pg.items then
+          for _, it in ipairs(pg.items) do
+            if it.buf == ev.buf then
+              buffer_keymaps(ev.buf, q)
+              update_page_winbar(q)
+              break
+            end
+          end
         end
       end
     end,
   })
-  vim.api.nvim_create_autocmd("VimResized", {
+  vim.api.nvim_create_autocmd({ "VimResized", "WinNew", "WinClosed", "WinResized", "WinScrolled", "TabEnter", "TabLeave", "WinEnter", "BufWinEnter", "BufWinLeave" }, {
     group = grp,
-    callback = function()
-      cell_cache = nil
+    callback = function(ev)
+      if ev.event == "VimResized" then
+        cell_cache = nil
+      end
+      schedule_all_images()
     end,
   })
 

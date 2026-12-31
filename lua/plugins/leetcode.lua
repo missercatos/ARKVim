@@ -28,7 +28,8 @@ return {
       },
       picker = { provider = "snacks-picker" },
       editor = {
-        reset_previous_code = true,
+        -- 保留已保存的代码，下次进入题目继续使用（可用 :Leet reset 重置为模板）
+        reset_previous_code = false,
         fold_imports = true,
       },
       description = {
@@ -56,6 +57,7 @@ return {
       local cookie = require("arkvim.leetcode_cookie")
       local extra = require("arkvim.leetcode_extra")
       extra.setup()
+      require("arkvim.leetcode_logo").install()
       opts.hooks = opts.hooks or {}
       opts.hooks.question_enter = opts.hooks.question_enter or {}
       table.insert(opts.hooks.question_enter, function(q)

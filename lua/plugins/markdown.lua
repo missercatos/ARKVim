@@ -4,6 +4,9 @@ return {
     "MeanderingProgrammer/render-markdown.nvim",
     ft = { "markdown", "codecompanion" },
     opts = {
+      enabled = true,
+      -- 普通模式/命令行/终端渲染；插入模式不渲染（另有 InsertEnter 自动关闭兜底）
+      render_modes = { "n", "c", "t" },
       file_types = { "markdown", "codecompanion" },
       heading = { enabled = true },
       code = { enabled = true },

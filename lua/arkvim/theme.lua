@@ -159,6 +159,8 @@ function M.apply_highlights()
 
     -- 光标颜色（与 kitty cursor / 拖影 cursor_color 保持一致）
     set("Cursor", { fg = terminal.cursor_text_color, bg = terminal.cursor_color })
+    -- 启动页 footer / 闪电图标：使用主题淡蓝色
+    set("SnacksDashboardFooter", { fg = "#7aa2f7" })
 
     -- 补全菜单：菜单底 + 选中项要清晰可辨
     set("Pmenu", { fg = "#c0caf5", bg = "#16161e" })

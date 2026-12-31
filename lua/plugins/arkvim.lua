@@ -87,7 +87,7 @@ return {
             indent = 0,
             ttl = 0,
           },
-          { section = "startup" },
+          { section = "startup", icon = " " },
         },
       })
       opts.styles = vim.tbl_deep_extend("force", opts.styles or {}, {
