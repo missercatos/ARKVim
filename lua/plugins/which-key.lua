@@ -7,9 +7,14 @@ return {
       -- LeetCode 缓冲区里只显示 LeetCode 自己的 buffer-local 按键，
       -- 避免外部编辑器/ LazyVim 的 space 菜单混进来。
       filter = function(mapping)
+        local buf = vim.api.nvim_get_current_buf()
         local ok, extra = pcall(require, "arkvim.leetcode_extra")
         if ok and extra.is_leetcode_buffer() then
-          local buf = vim.api.nvim_get_current_buf()
+          return mapping.buffer ~= nil and mapping.buffer == buf
+        end
+        -- Runoob 阅读器 / 书架缓冲区内只显示自己的 buffer-local 按键，
+        -- 避免 LazyVim/普通编辑器的 space 菜单混进来。
+        if vim.b[buf].runoob_buffer then
           return mapping.buffer ~= nil and mapping.buffer == buf
         end
         return true

@@ -1,5 +1,5 @@
 [color]
-background = 'default'
+background = '#282828'
 foreground = '#fe8019'
 
 gradient = 1

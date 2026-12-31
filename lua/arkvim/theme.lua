@@ -97,6 +97,74 @@ function M.bright_colors(name)
   return #bright > 0 and bright or nil
 end
 
+local function normalize_hex(value)
+  if type(value) ~= "string" then
+    return nil
+  end
+  local c = vim.trim(value):gsub("^#", "")
+  if #c == 3 then
+    c = c:sub(1, 1):rep(2) .. c:sub(2, 2):rep(2) .. c:sub(3, 3):rep(2)
+  end
+  if #c == 6 and c:match("^[0-9a-fA-F]+$") then
+    return "#" .. c:lower()
+  end
+  return nil
+end
+
+local KNOWN_BACKGROUNDS = {
+  ["black"] = "#000000",
+  ["catppuccin"] = "#1e1e2e",
+  ["catppuccin-mocha"] = "#1e1e2e",
+  ["catppuccin-macchiato"] = "#24273a",
+  ["catppuccin-frappe"] = "#303446",
+  ["catppuccin-latte"] = "#eff1f5",
+  ["tokyonight-night"] = "#1a1b26",
+  ["tokyonight-storm"] = "#24283b",
+  ["tokyonight-moon"] = "#222436",
+  ["tokyonight-day"] = "#e1e2e7",
+  ["nord"] = "#2e3440",
+  ["solarized"] = "#002b36",
+}
+
+local function palette_background(name)
+  local path = M.palette_path(name)
+  if not path then
+    return nil
+  end
+  local ok, lines = pcall(vim.fn.readfile, path)
+  if not ok then
+    return nil
+  end
+  for _, line in ipairs(lines) do
+    local hex = line:match("^%s*background%s*=%s*['\"]?#([0-9a-fA-F]+)['\"]?")
+    if hex then
+      return normalize_hex(hex)
+    end
+  end
+  return nil
+end
+
+--- 不透明模式下的背景色
+--- 支持 "#rrggbb" / 主题色板名（mocha、tokyonight…）/ 常见配色方案名
+---@return string
+function M.background_color()
+  local cfg = settings().theme or {}
+  local raw = cfg.background
+  if raw == nil or raw == "" then
+    return "#000000"
+  end
+  if type(raw) ~= "string" then
+    return "#000000"
+  end
+  local value = vim.trim(raw)
+  local direct = normalize_hex(value)
+  if direct then
+    return direct
+  end
+  local key = value:lower()
+  return palette_background(key) or KNOWN_BACKGROUNDS[key] or "#000000"
+end
+
 --- 是否启用透明背景（"auto" 跟随终端能力探测）
 ---@return boolean
 function M.transparent()
@@ -121,6 +189,7 @@ function M.apply_highlights()
   local terminal = require("arkvim.terminal")
   local rich = terminal.rich()
   local transparent = M.transparent()
+  local phosphor = cfg.colorscheme == "phosphor"
 
   local function set(name, value)
     if type(value) == "table" and next(value) then
@@ -128,57 +197,76 @@ function M.apply_highlights()
     end
   end
 
-  if type(C.linenr) == "string" then
-    set("LineNr", { fg = C.linenr })
-    set("LineNrAbove", { fg = C.linenr })
-    set("LineNrBelow", { fg = C.linenr })
+  local function set_bg(name, bg)
+    local current = vim.api.nvim_get_hl(0, { name = name, link = false })
+    current.bg = bg
+    if bg == "NONE" then
+      current.ctermbg = "NONE"
+    end
+    vim.api.nvim_set_hl(0, name, current)
   end
-  if type(C.comment) == "string" then
-    set("Comment", { fg = C.comment })
-  end
-  if type(C.unused) == "string" then
-    set("DiagnosticUnnecessary", { fg = C.unused })
+
+  if not phosphor then
+    if type(C.linenr) == "string" then
+      set("LineNr", { fg = C.linenr })
+      set("LineNrAbove", { fg = C.linenr })
+      set("LineNrBelow", { fg = C.linenr })
+    end
+    if type(C.comment) == "string" then
+      set("Comment", { fg = C.comment })
+    end
+    if type(C.unused) == "string" then
+      set("DiagnosticUnnecessary", { fg = C.unused })
+    end
   end
 
   if rich then
-    if type(C.constant) == "string" then
-      set("Constant", { fg = C.constant })
-      set("@constant", { fg = C.constant })
-      set("@constant.builtin", { fg = C.constant })
-    end
-
-    if type(C.cursorline) == "string" then
-      set("CursorLine", { bg = C.cursorline })
-      set("CursorColumn", { bg = "NONE" })
-      set("SnacksPickerListCursorLine", { bg = C.cursorline })
-      set("SnacksPickerCursorLine", { bg = C.cursorline })
-      set("SnacksPickerBoxCursorLine", { bg = C.cursorline })
-      set("SnacksPickerInputCursorLine", { bg = C.cursorline })
-      set("SnacksPickerPreviewCursorLine", { bg = C.cursorline })
-    end
-
     -- 光标颜色（与 kitty cursor / 拖影 cursor_color 保持一致）
     set("Cursor", { fg = terminal.cursor_text_color, bg = terminal.cursor_color })
-    -- 启动页 footer / 闪电图标：使用主题淡蓝色
-    set("SnacksDashboardFooter", { fg = "#7aa2f7" })
 
-    -- 补全菜单：菜单底 + 选中项要清晰可辨
-    set("Pmenu", { fg = "#c0caf5", bg = "#16161e" })
-    set("PmenuSel", { fg = "#c0caf5", bg = "#2f3d5e", bold = true })
-    set("PmenuSbar", { bg = "#16161e" })
-    set("PmenuThumb", { bg = "#2f3d5e" })
-    if type(C.ghost) == "string" then
-      set("BlinkCmpGhostText", { fg = C.ghost })
+    if not phosphor then
+      if type(C.constant) == "string" then
+        set("Constant", { fg = C.constant })
+        set("@constant", { fg = C.constant })
+        set("@constant.builtin", { fg = C.constant })
+      end
+
+      if type(C.cursorline) == "string" then
+        set("CursorLine", { bg = C.cursorline })
+        set("CursorColumn", { bg = "NONE" })
+        set("SnacksPickerListCursorLine", { bg = C.cursorline })
+        set("SnacksPickerCursorLine", { bg = C.cursorline })
+        set("SnacksPickerBoxCursorLine", { bg = C.cursorline })
+        set("SnacksPickerInputCursorLine", { bg = C.cursorline })
+        set("SnacksPickerPreviewCursorLine", { bg = C.cursorline })
+      end
+
+      -- 启动页 footer / 闪电图标：使用主题淡蓝色
+      set("SnacksDashboardFooter", { fg = "#7aa2f7" })
+
+      -- 补全菜单：菜单底 + 选中项要清晰可辨
+      set("Pmenu", { fg = "#c0caf5", bg = "#16161e" })
+      set("PmenuSel", { fg = "#c0caf5", bg = "#2f3d5e", bold = true })
+      set("PmenuSbar", { bg = "#16161e" })
+      set("PmenuThumb", { bg = "#2f3d5e" })
+      if type(C.ghost) == "string" then
+        set("BlinkCmpGhostText", { fg = C.ghost })
+      end
     end
   end
 
   if transparent then
-    set("Normal", { bg = "NONE", ctermbg = "NONE" })
-    set("NormalNC", { bg = "NONE", ctermbg = "NONE" })
-    set("NormalFloat", { bg = "NONE", ctermbg = "NONE" })
-    set("TabLine", { bg = "NONE", ctermbg = "NONE" })
-    set("TabLineFill", { bg = "NONE", ctermbg = "NONE" })
-    set("TabLineSel", { bg = "NONE", ctermbg = "NONE" })
+    set_bg("Normal", "NONE")
+    set_bg("NormalNC", "NONE")
+    set_bg("NormalFloat", "NONE")
+    set_bg("TabLine", "NONE")
+    set_bg("TabLineFill", "NONE")
+    set_bg("TabLineSel", "NONE")
+  else
+    local bg = M.background_color()
+    set_bg("Normal", bg)
+    set_bg("NormalNC", bg)
+    set_bg("NormalFloat", bg)
   end
 end
 

@@ -1,14 +1,10 @@
 -- folke/noice.nvim: fancy UI for messages, cmdline, LSP progress
 -- NOTE: the startup ASCII header is a Snacks *dashboard terminal section*,
 -- not a message/cmdline, so noice never removes it. UI stays unchanged.
---
--- In tactical terminals noice is disabled (see plugins/tactical.lua).
-local enabled = not vim.g.tactical
-
 return {
   {
     "folke/noice.nvim",
-    enabled = enabled,
+    enabled = true,
     event = "VeryLazy",
     dependencies = {
       "rcarriga/nvim-notify",

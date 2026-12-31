@@ -80,11 +80,14 @@ C、C++、Rust、Python、Java、Kotlin、Go、JavaScript、TypeScript、HTML、
 
 | 快捷键 | 功能 |
 |---|---|
-| `<space>ft` | 内置底部终端（当前文件所在目录） |
+| `<space>ft` | 内置底部终端（当前文件所在目录；无文件时用启动 nvim 的目录） |
 | `<space>fT` | 外部终端窗口（自动检测当前终端类型，开同类型新窗口） |
+| `<space>fq` | 居中大终端浮窗（隐藏后再打开保留命令与输出） |
 | `<space>k` | 编译并运行当前文件（底部内置终端） |
 | `<space>K` | 编译并运行当前文件（新开外部终端窗口） |
 | `<space>e` / `<space>E` | Snacks 文件树（根目录 / cwd），文件树内删除为 `<space>fd`（File→Delete） |
+| `<space>ff` / `<space><space>` | 查找文件（Root Dir），保留两种习惯键位 |
+| `<space>rc` | 打开或新建代码文件（可选文件类型、`~/...` 目录），并在右侧分屏打开 |
 | `<space>a` | 文件树内新建：光标在文件夹上→创建在该文件夹内；在文件上→创建在同一目录。输入结尾带 `/` 创建目录。 |
 | `<space>A` | 文件树内新建（从 cwd 根目录开始）：需写完整路径如 `src/main.java` 或 `a/b/`。 |
 | `<space>o` / `<space>O` | oil.nvim 文件管理器（浮动，当前目录 / cwd） |
@@ -104,6 +107,8 @@ C、C++、Rust、Python、Java、Kotlin、Go、JavaScript、TypeScript、HTML、
 | `<space>yd` | duplicate.nvim 复制当前行 / 选区 |
 | `<C-n>` | vim-visual-multi 多光标：选中后逐次 `<C-n>` 添加下一个匹配 |
 | `<space>D…` | Docker / Compose 快捷操作（见下方 DevOps） |
+| `<space>rr` | 打开菜鸟教程（Runoob）阅读器 |
+| `<space>e`（Runoob 内） | 打开 Runoob 教程书架目录树（分类 → 书 → 章节） |
 
 ### 光标拖影（smear-cursor）
 
@@ -340,7 +345,8 @@ LazyVim 只为 java/go/python/ruby/rust/c/cpp/js/ts 提供了 DAP 配置，
       keymaps.lua             快捷键
       options.lua             选项
       autocmds.lua            自动命令
-      tty-theme.lua           TTY 磷光绿配色
+    colors/
+      phosphor.lua            荧光纯绿电子风配色
     arkvim/                   ARKVIM 自有功能模块
       project.lua             统一项目检测（marker + glob，20+ 语言）
       dirs.lua                目录跳转（:ArkCd / <space>pu·pE·pw / 工作区记录）
@@ -359,8 +365,7 @@ LazyVim 只为 java/go/python/ruby/rust/c/cpp/js/ts 提供了 DAP 配置，
       mobile.lua              Flutter / Android / molten 辅助
       preview.lua / modules.lua / api.lua / devops.lua / deps.lua
       cava-theme.lua          cava 渐变配色读取
-      tactical.lua            战术终端（foot/alacritty）极简 UI
-      header.sh / header-tactical.sh   启动页艺术字
+      header.sh               启动页艺术字
     plugins/                  lazy.nvim 插件 spec（含各语言/工具集成）
 ```
 
@@ -377,7 +382,14 @@ LazyVim 只为 java/go/python/ruby/rust/c/cpp/js/ts 提供了 DAP 配置，
 
 ## 主题
 
-默认使用 tokyonight（night 风格）主题，背景透明。仪表盘显示 ARKVIM 渐变 ASCII 艺术字，颜色取自 cava 配置文件（`~/.config/cava/`）中的配色，若无 cava 则回退 tokyonight 配色。
+所有终端共用一套标准主题配置，统一在 `~/.config/nvim/settings.lua` 的 `theme` 中设置：
+
+- `palette`：仪表盘/强调色色板，读取 `themes/<name>`（如 `tokyonight`、`mocha`、`phosphor`）
+- `colorscheme`：Neovim 配色方案（tokyonight / catppuccin / `phosphor` 荧光绿电子风）
+- `transparent`：透明背景（`"auto"` / `true` / `false`）
+- `background`：不透明模式下的背景色，默认纯黑 `"#000000"`，也可填 `"mocha"`、`"tokyonight"`、`"catppuccin-mocha"` 等主题名或 `"#rrggbb"`
+
+仪表盘显示 ARKVIM 渐变 ASCII 艺术字，颜色取自当前 `palette` 对应的 `themes/<name>` 色板。
 
 ## 鸣谢
 

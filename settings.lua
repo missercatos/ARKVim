@@ -6,15 +6,21 @@ return {
   theme = {
     -- 主题色板：读取 ~/.config/nvim/themes/<name>
     -- 可选：amber / cachyos / eva / gruvbox / miku / mocha / nord / sakura /
-    --       solarized_dark / sunset / tokyonight / tricolor / aurora / ember
+    --       solarized_dark / sunset / tokyonight / tricolor / aurora / ember /
+    --       phosphor（荧光纯绿电子风）
     palette = "tokyonight",
 
     -- Neovim 基础配色方案（可选 tokyonight-night / tokyonight-storm /
-    -- tokyonight-moon / tokyonight-day / catppuccin-mocha 等）
+    -- tokyonight-moon / tokyonight-day / catppuccin-mocha / phosphor 等）
     colorscheme = "tokyonight-moon",
 
     -- 透明背景："auto" 在 kitty 下透明；也可以写 true / false
     transparent = "auto",
+
+    -- 不透明模式下的背景色：默认纯黑 "#000000"
+    -- 也可以写颜色 "#1e1e2e"，或主题名 "mocha" / "tokyonight" /
+    -- "catppuccin-mocha" 等（主题名读取 themes/<name> 的 background）
+    background = "tokyonight",
 
     -- 是否跟随系统浅色/深色模式（DMS）
     follow_system = true,

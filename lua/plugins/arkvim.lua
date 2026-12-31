@@ -45,6 +45,8 @@ return {
           colors.bg_dark = "NONE"
           colors.bg_sidebar = "NONE"
           colors.bg_statusline = "NONE"
+        else
+          colors.bg = theme.background_color()
         end
       end,
     },
@@ -95,6 +97,29 @@ return {
           wo = { winblend = 0 },
         },
       })
+
+      -- 启动页底部统计文案：Neovim loaded → arkvim loaded
+      local ok_dash, dashboard = pcall(require, "snacks.dashboard")
+      if ok_dash and dashboard and dashboard.sections then
+        dashboard.sections.startup = function(item)
+          item = item or {}
+          local stats = dashboard.lazy_stats and dashboard.lazy_stats.startuptime > 0
+              and dashboard.lazy_stats
+            or require("lazy.stats").stats()
+          dashboard.lazy_stats = stats
+          local ms = (math.floor(stats.startuptime * 100 + 0.5) / 100)
+          local icon = item.icon or "⚡ "
+          return {
+            align = "center",
+            text = {
+              { icon .. "arkvim loaded ", hl = "footer" },
+              { stats.loaded .. "/" .. stats.count, hl = "special" },
+              { " plugins in ", hl = "footer" },
+              { ms .. "ms", hl = "special" },
+            },
+          }
+        end
+      end
     end,
   },
 }

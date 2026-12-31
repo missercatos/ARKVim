@@ -1,4 +1,5 @@
 [color]
+background = '#1a1420'
 horizontal_gradient = 1
 horizontal_gradient_color_1 = '#c45161'
 horizontal_gradient_color_2 = '#e094a0'

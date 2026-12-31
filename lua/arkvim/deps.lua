@@ -77,9 +77,7 @@ install -m755 "$tmp/$base/fd" "%s/fd"
 end
 
 function M.check_all()
-  if not vim.g.tactical then
-    M.check_fd()
-  end
+  M.check_fd()
 end
 
 return M

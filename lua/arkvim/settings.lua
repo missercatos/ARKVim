@@ -7,6 +7,7 @@ local defaults = {
     palette = "tokyonight",
     colorscheme = "tokyonight-night",
     transparent = "auto",
+    background = "#000000",
     follow_system = true,
     cursor_color = "auto",
     cursor_text_color = "auto",
@@ -46,6 +47,7 @@ local function load_user()
   local path = vim.fn.stdpath("config") .. "/settings.lua"
   local chunk, err = loadfile(path)
   if not chunk then
+    vim.notify("settings.lua 语法错误，已回退默认配置: " .. tostring(err), vim.log.levels.ERROR, { title = "ARKVIM" })
     return {}
   end
   local ok, data = pcall(chunk)

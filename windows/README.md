@@ -74,7 +74,6 @@ Windows Terminal：**设置 → 配置文件 → 外观 → 字体 → `JetBrain
 
 | 功能 | Windows 表现 |
 |---|---|
-| 战术绿色主题 / `tactical` | ❌ 不启用（仅 foot/alacritty） |
 | 文件树、picker、LSP、补全、git、脚手架 | ✅ 正常 |
 | 光标拖影 `smear` | ✅ 正常（Windows 终端没有原生拖影，插件会自动启用；`:ArkTrail` 可开关） |
 | `<leader>k` 编译运行 | ✅ 用 `cmd /c`，C/C++/Rust 会生成 `.exe` |
