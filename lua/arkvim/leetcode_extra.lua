@@ -13,7 +13,8 @@ local state = {
   panels = {}, -- q -> panel
   last_results = {}, -- q -> item
   popup = {},
-  timer = { active = false, mode = nil, elapsed = 0, remaining = 0, handle = nil, finished = false },
+  timer = { active = false, mode = nil, elapsed = 0, remaining = 0, handle = nil, finished = false, paused = false },
+  pages = {}, -- q -> { page = "question"|"solution", sol_buf, sol_title, sol_slug }
   setup_done = false,
 }
 
@@ -22,11 +23,16 @@ local downloading = {}
 local cell_cache
 local supported_cache
 local apply_description_images
+local update_page_winbar
+local buffer_keymaps
 
 local function setup_highlights()
-  vim.api.nvim_set_hl(0, "LeetCodeLang", { fg = "#7aa2f7", bold = true })
-  vim.api.nvim_set_hl(0, "LeetCodeTimer", { fg = "#9ece6a", bold = true })
-  vim.api.nvim_set_hl(0, "LeetCodeTimerWarn", { fg = "#f7768e", bold = true })
+  vim.api.nvim_set_hl(0, "LeetCodeLang", { fg = "#7aa2f7", bg = "#24283b", bold = true })
+  vim.api.nvim_set_hl(0, "LeetCodeTimer", { fg = "#1a1b26", bg = "#7aa2f7", bold = true })
+  vim.api.nvim_set_hl(0, "LeetCodeTimerWarn", { fg = "#1a1b26", bg = "#f7768e", bold = true })
+  vim.api.nvim_set_hl(0, "LeetCodeTimerPaused", { fg = "#1a1b26", bg = "#e0af68", bold = true })
+  vim.api.nvim_set_hl(0, "LeetCodeTabActive", { fg = "#1a1b26", bg = "#7aa2f7", bold = true })
+  vim.api.nvim_set_hl(0, "LeetCodeTabInactive", { fg = "#7aa2f7", bg = "#24283b" })
   vim.api.nvim_set_hl(0, "LeetCodePanelTitle", { fg = "#7aa2f7", bold = true })
   vim.api.nvim_set_hl(0, "LeetCodePanelKey", { fg = "#7aa2f7" })
   vim.api.nvim_set_hl(0, "LeetResultOk", { fg = "#9ece6a", bold = true })
@@ -85,6 +91,10 @@ local function find_question_by_buf(buf)
     if p and (p.tc_buf == buf or p.res_buf == buf) then
       return q
     end
+    local pg = state.pages[q]
+    if pg and pg.sol_buf == buf then
+      return q
+    end
   end
 end
 
@@ -131,15 +141,15 @@ end
 local function timer_text()
   local t = state.timer
   if t.finished and t.mode == "down" then
-    return "⏰ 00:00"
+    return "00:00"
   end
   if not t.active then
     return ""
   end
   if t.mode == "up" then
-    return "⏱ " .. format_duration(t.elapsed)
+    return format_duration(t.elapsed)
   end
-  return "⏳ " .. format_duration(t.remaining)
+  return format_duration(t.remaining)
 end
 
 local function lang_label(q)
@@ -161,10 +171,13 @@ function M.update_winbar(q)
   local text = timer_text()
   if text ~= "" then
     local hl = "LeetCodeTimer"
-    if state.timer.mode == "down" and state.timer.remaining <= 60 and state.timer.active then
+    local icon = state.timer.paused and "" or ""
+    if state.timer.paused then
+      hl = "LeetCodeTimerPaused"
+    elseif state.timer.finished or (state.timer.mode == "down" and state.timer.remaining <= 60 and state.timer.active) then
       hl = "LeetCodeTimerWarn"
     end
-    bar = bar .. "%=" .. "%#" .. hl .. "# " .. text .. " %*"
+    bar = bar .. "%=" .. "%#" .. hl .. "# " .. icon .. " " .. text .. " %*"
   end
   pcall(vim.api.nvim_set_option_value, "winbar", bar, { win = q.winid })
 end
@@ -187,6 +200,7 @@ local function stop_timer()
   end
   t.active = false
   t.finished = false
+  t.paused = false
   t.mode = nil
   t.elapsed = 0
   t.remaining = 0
@@ -201,9 +215,10 @@ local function start_timer(mode, seconds)
   t.elapsed = 0
   t.remaining = seconds or 0
   t.finished = false
+  t.paused = false
   t.handle = uv.new_timer()
   t.handle:start(0, 1000, vim.schedule_wrap(function()
-    if not t.active then
+    if not t.active or t.paused then
       return
     end
     if t.mode == "up" then
@@ -229,15 +244,18 @@ function M.timer_menu()
   local choices = {
     "正向计时",
     "倒计时",
-    "停止计时",
   }
+  if state.timer.active then
+    table.insert(choices, state.timer.paused and "继续计时" or "暂停计时")
+  end
+  table.insert(choices, "停止计时")
   vim.ui.select(choices, {
     prompt = "LeetCode 计时器",
     format_item = function(x)
       if state.timer.active and state.timer.mode == "up" and x == "正向计时" then
-        return "正向计时（运行中 " .. format_duration(state.timer.elapsed) .. "）"
+        return "正向计时（" .. format_duration(state.timer.elapsed) .. (state.timer.paused and " 已暂停" or "") .. "）"
       elseif state.timer.active and state.timer.mode == "down" and x == "倒计时" then
-        return "倒计时（剩余 " .. format_duration(state.timer.remaining) .. "）"
+        return "倒计时（" .. format_duration(state.timer.remaining) .. (state.timer.paused and " 已暂停" or "") .. "）"
       end
       return x
     end,
@@ -260,6 +278,18 @@ function M.timer_menu()
         start_timer("down", math.floor(mins * 60))
         vim.notify("LeetCode 倒计时开始: " .. format_duration(math.floor(mins * 60)), vim.log.levels.INFO, { title = "leetcode.nvim" })
       end)
+    elseif choice == "暂停计时" then
+      if state.timer.active and not state.timer.paused then
+        state.timer.paused = true
+        update_all_winbars()
+        vim.notify("LeetCode 计时器已暂停", vim.log.levels.INFO, { title = "leetcode.nvim" })
+      end
+    elseif choice == "继续计时" then
+      if state.timer.active and state.timer.paused then
+        state.timer.paused = false
+        update_all_winbars()
+        vim.notify("LeetCode 计时器继续", vim.log.levels.INFO, { title = "leetcode.nvim" })
+      end
     elseif choice == "停止计时" then
       stop_timer()
       vim.notify("LeetCode 计时器已停止", vim.log.levels.INFO, { title = "leetcode.nvim" })
@@ -1231,11 +1261,341 @@ local function notify_result(q, item)
   show_result_popup(q, lines, hls)
 end
 
+
+---------------------------------------------------------------------------
+-- 题目/题解页面
+---------------------------------------------------------------------------
+
+local function ensure_page_state(q)
+  local pg = state.pages[q]
+  if not pg then
+    pg = { page = "question" }
+    state.pages[q] = pg
+  end
+  return pg
+end
+
+local function has_solution(q)
+  local pg = state.pages[q]
+  return pg ~= nil and pg.sol_buf ~= nil and vim.api.nvim_buf_is_valid(pg.sol_buf)
+end
+
+update_page_winbar = function(q)
+  local win = q and q.description and q.description.winid
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return
+  end
+  local pg = state.pages[q]
+  local active = pg and pg.page or "question"
+  local function tab(label, name)
+    if active == name then
+      return "%#LeetCodeTabActive# " .. label .. " × %*"
+    end
+    return "%#LeetCodeTabInactive# " .. label .. " × %*"
+  end
+  local bar
+  if has_solution(q) then
+    bar = " "
+      .. tab("题目", "question")
+      .. " "
+      .. tab("题解", "solution")
+      .. " %=%#LeetCodePanelKey# <S-h>/<S-l> 切换  <leader>bd 关闭 %*"
+  else
+    bar = " " .. tab("题目", "question") .. " %=%#LeetCodePanelKey# <S-l>/<leader>fq 题解 %*"
+  end
+  pcall(vim.api.nvim_set_option_value, "winbar", bar, { win = win })
+end
+
+local function show_page(q, page)
+  local desc = q and q.description
+  local win = desc and desc.winid
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return
+  end
+  local pg = ensure_page_state(q)
+  if page == "solution" and not has_solution(q) then
+    page = "question"
+  end
+  local target = page == "solution" and pg.sol_buf or desc.bufnr
+  if not (target and vim.api.nvim_buf_is_valid(target)) then
+    page = "question"
+    target = desc.bufnr
+  end
+  if page == "solution" then
+    local entry = state.images[desc.bufnr]
+    if entry then
+      clear_placed_images(entry)
+    end
+  end
+  pcall(vim.api.nvim_set_option_value, "winfixbuf", false, { win = win })
+  pcall(vim.api.nvim_win_set_buf, win, target)
+  pcall(vim.api.nvim_set_option_value, "winfixbuf", true, { win = win })
+  pg.page = page
+  update_page_winbar(q)
+  if page == "question" then
+    vim.schedule(function()
+      if win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == desc.bufnr then
+        place_description_images(desc.bufnr, win)
+      end
+    end)
+  end
+end
+
+local function delete_solution_page(q)
+  local pg = state.pages[q]
+  if not (pg and pg.sol_buf) then
+    return
+  end
+  local sol = pg.sol_buf
+  pg.sol_buf = nil
+  pg.sol_slug = nil
+  pg.sol_title = nil
+  pg.page = "question"
+  show_page(q, "question")
+  if vim.api.nvim_buf_is_valid(sol) then
+    pcall(vim.api.nvim_buf_delete, sol, { force = true })
+  end
+  update_page_winbar(q)
+  vim.notify("题解页面已删除", vim.log.levels.INFO, { title = "leetcode.nvim" })
+end
+
+local function exit_question_page(q)
+  close_popup()
+  close_panel(q)
+  local win = q and q.winid
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return
+  end
+  local tabp = vim.api.nvim_win_get_tabpage(win)
+  if tabp ~= vim.api.nvim_get_current_tabpage() then
+    pcall(vim.api.nvim_set_current_tabpage, tabp)
+  end
+  if vim.fn.tabpagenr("$") > 1 then
+    pcall(vim.cmd, "tabclose")
+  else
+    local ok, leet = pcall(require, "leetcode")
+    if ok then
+      pcall(leet.stop)
+    end
+  end
+end
+
+local function delete_current_page(q)
+  local pg = state.pages[q]
+  local cur = vim.api.nvim_get_current_buf()
+  if pg and pg.sol_buf and vim.api.nvim_buf_is_valid(pg.sol_buf) and cur == pg.sol_buf then
+    delete_solution_page(q)
+  elseif pg and pg.page == "solution" and has_solution(q) then
+    delete_solution_page(q)
+  else
+    exit_question_page(q)
+  end
+end
+
+local function open_solution_article(q, node)
+  local utils = require("leetcode.api.utils")
+  local query = [[
+    query solutionArticle($slug: String) {
+      solutionArticle(slug: $slug, orderBy: DEFAULT) {
+        title
+        content
+      }
+    }
+  ]]
+  local res, err = utils.query(query, { slug = node.slug })
+  if err or not res or not res.data then
+    vim.notify("获取题解失败: " .. tostring(err and err.msg or "unknown"), vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
+  end
+  local art = res.data.solutionArticle
+  if art == nil or art == vim.NIL then
+    vim.notify("题解内容为空", vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
+  end
+  local pg = ensure_page_state(q)
+  local buf = pg.sol_buf
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    buf = vim.api.nvim_create_buf(false, true)
+    buf_set_opts(buf, {
+      buftype = "nofile",
+      bufhidden = "hide",
+      swapfile = false,
+      buflisted = false,
+      modifiable = true,
+    })
+  else
+    pcall(vim.api.nvim_set_option_value, "modifiable", true, { buf = buf })
+  end
+  local lines = {}
+  lines[#lines + 1] = "# " .. str(art.title or node.title or "题解")
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "> 来源: leetcode.cn · 作者: " .. str(node.author ~= "" and node.author or "anonymous")
+  lines[#lines + 1] = "> <S-h> 返回题目 · <leader>fq 选择题解 · <leader>bd 关闭题解"
+  lines[#lines + 1] = ""
+  for _, l in ipairs(split_lines(art.content or "")) do
+    lines[#lines + 1] = l
+  end
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  pcall(vim.api.nvim_set_option_value, "modifiable", false, { buf = buf })
+  pcall(vim.api.nvim_set_option_value, "filetype", "markdown", { buf = buf })
+  pcall(vim.api.nvim_set_option_value, "modified", false, { buf = buf })
+  pg.sol_buf = buf
+  pg.sol_slug = node.slug
+  pg.sol_title = art.title or node.title
+  buffer_keymaps(buf, q)
+  show_page(q, "solution")
+  vim.notify("已打开题解: " .. str(pg.sol_title), vim.log.levels.INFO, { title = "leetcode.nvim" })
+end
+
+local function open_solution_picker(q)
+  local utils = require("leetcode.api.utils")
+  vim.notify("正在获取题解列表...", vim.log.levels.INFO, { title = "leetcode.nvim" })
+  local query = [[
+    query questionSolutionArticles($questionSlug: String!, $skip: Int, $first: Int, $orderBy: SolutionArticleOrderBy) {
+      questionSolutionArticles(questionSlug: $questionSlug, skip: $skip, first: $first, orderBy: $orderBy) {
+        totalNum
+        edges {
+          node {
+            slug
+            title
+            author { username }
+          }
+        }
+      }
+    }
+  ]]
+  local res, err = utils.query(query, {
+    questionSlug = q.q.title_slug,
+    skip = 0,
+    first = 20,
+    orderBy = "DEFAULT",
+  })
+  if err or not res or not res.data then
+    vim.notify("获取题解列表失败: " .. tostring(err and err.msg or "unknown"), vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
+  end
+  local box = res.data.questionSolutionArticles
+  local edges = box and box.edges or {}
+  if #edges == 0 then
+    vim.notify("这道题暂时没有题解", vim.log.levels.WARN, { title = "leetcode.nvim" })
+    return
+  end
+  local items = {}
+  for _, edge in ipairs(edges) do
+    local n = edge.node
+    items[#items + 1] = {
+      text = n.title or n.slug,
+      item = {
+        slug = n.slug,
+        title = n.title,
+        author = (n.author and n.author.username) or "",
+      },
+    }
+  end
+  require("snacks.picker").pick({
+    items = items,
+    title = "选择题解",
+    format = function(item)
+      local v = item.item
+      return {
+        { v.title or v.slug or "" },
+        { "  · " .. (v.author ~= "" and v.author or "anonymous"), "Comment" },
+      }
+    end,
+    layout = {
+      preset = "select",
+      preview = false,
+      layout = { height = 16, width = 100 },
+    },
+    actions = {
+      confirm = function(p, item)
+        p:close()
+        vim.schedule(function()
+          open_solution_article(q, item.item)
+        end)
+      end,
+    },
+  })
+end
+
+function M.open_solution_article(q, node)
+  return open_solution_article(q, node)
+end
+
+function M.open_solution(q)
+  q = q or current_question()
+  if not q then
+    return
+  end
+  local pg = state.pages[q]
+  if has_solution(q) then
+    if pg and pg.page == "solution" then
+      open_solution_picker(q)
+    else
+      show_page(q, "solution")
+    end
+  else
+    open_solution_picker(q)
+  end
+end
+
+function M.switch_page(q, page)
+  q = q or current_question()
+  if not q then
+    return
+  end
+  if page == "solution" and not has_solution(q) then
+    M.open_solution(q)
+    return
+  end
+  show_page(q, page)
+end
+
+function M.is_leetcode_buffer(buf)
+  if not buf or buf == 0 then
+    buf = vim.api.nvim_get_current_buf()
+  end
+  local ft = vim.bo[buf].filetype
+  if ft == "leetcode.nvim" or ft == "leetcode_testcase" or ft == "leetcode_result" then
+    return true
+  end
+  for _, q in ipairs(current_questions()) do
+    if q.bufnr == buf or (q.description and q.description.bufnr == buf) then
+      return true
+    end
+    local p = state.panels[q]
+    if p and (p.tc_buf == buf or p.res_buf == buf) then
+      return true
+    end
+    local pg = state.pages[q]
+    if pg and pg.sol_buf == buf then
+      return true
+    end
+  end
+  if _Lc_state and _Lc_state.menu and _Lc_state.menu.bufnr == buf then
+    return true
+  end
+  local ok, cfg = pcall(require, "leetcode.config")
+  if ok and cfg.storage and cfg.storage.home then
+    local okp, root = pcall(function()
+      return cfg.storage.home:absolute()
+    end)
+    if not okp then
+      root = tostring(cfg.storage.home)
+    end
+    local name = vim.api.nvim_buf_get_name(buf)
+    if name ~= "" and root and root ~= "" and vim.startswith(name, root) then
+      return true
+    end
+  end
+  return false
+end
+
 ---------------------------------------------------------------------------
 -- 题目增强入口
 ---------------------------------------------------------------------------
 
-local function buffer_keymaps(buf, q)
+buffer_keymaps = function(buf, q)
   if not (buf and vim.api.nvim_buf_is_valid(buf)) then
     return
   end
@@ -1257,6 +1617,43 @@ local function buffer_keymaps(buf, q)
   map("<leader>fk", function()
     M.show_last_result(q)
   end, "查看上次 LeetCode 结果")
+  map("<leader>fq", function()
+    M.open_solution(q)
+  end, "查看题解")
+  map("<leader>ff", function()
+    local ok, cmd = pcall(require, "leetcode.command")
+    if ok then
+      cmd.problems()
+    end
+  end, "搜索 LeetCode 题目")
+  map("<leader>bd", function()
+    delete_current_page(q)
+  end, "删除当前页面")
+  map("<leader>-", function()
+    vim.cmd("belowright split")
+  end, "水平分屏")
+  map("<leader>|", function()
+    vim.cmd("belowright vsplit")
+  end, "垂直分屏")
+  map("<S-h>", function()
+    M.switch_page(q, "question")
+  end, "切换到题目页")
+  map("<S-l>", function()
+    M.switch_page(q, "solution")
+  end, "切换到题解页")
+  -- which-key 分组：LeetCode 缓冲区只显示自己的 space 菜单
+  if not vim.b[buf].arkvim_leet_wk_groups then
+    local ok, wk = pcall(require, "which-key")
+    if ok then
+      vim.b[buf].arkvim_leet_wk_groups = true
+      pcall(function()
+        wk.add({
+          { "<leader>f", group = "leetcode", buffer = buf },
+          { "<leader>b", group = "leetcode页面", buffer = buf },
+        })
+      end)
+    end
+  end
 end
 
 function M.attach_code_buffer(buf, q)
@@ -1276,6 +1673,9 @@ function M.attach_code_buffer(buf, q)
     end
   end
   M.update_winbar(q)
+  if update_page_winbar then
+    update_page_winbar(q)
+  end
 end
 
 function M.choose_language(q)
@@ -1410,7 +1810,18 @@ function M.on_question(q)
         once = true,
         callback = function()
           close_panel(q)
+          local pg = state.pages[q]
+          if pg and pg.sol_buf and vim.api.nvim_buf_is_valid(pg.sol_buf) then
+            pcall(vim.api.nvim_buf_delete, pg.sol_buf, { force = true })
+          end
+          state.pages[q] = nil
           state.last_results[q] = nil
+          if q.description and q.description.bufnr then
+            local entry = state.images[q.description.bufnr]
+            if entry then
+              clear_placed_images(entry)
+            end
+          end
         end,
       })
     end
@@ -1420,8 +1831,10 @@ function M.on_question(q)
   if q.description and q.description.bufnr then
     buffer_keymaps(q.description.bufnr, q)
   end
+  ensure_page_state(q)
   vim.schedule(function()
     M.update_winbar(q)
+    update_page_winbar(q)
     M.render_description_images(q)
   end)
 end
@@ -1445,6 +1858,13 @@ function M.setup()
         M.attach_code_buffer(ev.buf, q)
       elseif q.description and ev.buf == q.description.bufnr then
         buffer_keymaps(ev.buf, q)
+        update_page_winbar(q)
+      else
+        local pg = state.pages[q]
+        if pg and pg.sol_buf == ev.buf then
+          buffer_keymaps(ev.buf, q)
+          update_page_winbar(q)
+        end
       end
     end,
   })
