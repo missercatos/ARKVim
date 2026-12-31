@@ -2772,24 +2772,73 @@ local function patch_stats_classes()
       local today_ts = os.time({ year = now.year, month = now.month, day = now.day, hour = 12 })
       -- 当前周的周日作为最后一列
       local start_ts = today_ts - (now.wday - 1) * 86400 - (weeks - 1) * 7 * 86400
+      local cell = "◼ "
+      local prefix_w = 2
+      local grid_width = prefix_w + weeks * 2
+
+      -- 年份范围行
+      local sd = os.date("*t", start_ts)
+      local ed = os.date("*t", today_ts)
+      local range_line = Line()
+      range_line:append(string.format("  %d-%02d  ~  %d-%02d", sd.year, sd.month, ed.year, ed.month), "leetcode_alt")
+
+      -- 月份标签行：在包含每月 1 号的那一列标记月份
+      local labels = {}
+      local seen_month = {}
+      for w = 0, weeks - 1 do
+        for off = 0, 6 do
+          local ts = start_ts + (w * 7 + off) * 86400
+          local d = os.date("*t", ts)
+          if d.day == 1 then
+            if ts <= today_ts then
+              local mk = string.format("%d-%02d", d.year, d.month)
+              if not seen_month[mk] then
+                seen_month[mk] = true
+                labels[#labels + 1] = { w = w, text = tostring(d.month) .. "月" }
+              end
+            end
+            break
+          end
+        end
+      end
+      local month_line = string.rep(" ", prefix_w)
+      local cur_col = prefix_w
+      for _, lab in ipairs(labels) do
+        local target = prefix_w + lab.w * 2
+        if target > cur_col then
+          local gap = target - cur_col
+          month_line = month_line .. string.rep(" ", gap)
+          cur_col = target
+        end
+        month_line = month_line .. lab.text
+        cur_col = cur_col + vim.api.nvim_strwidth(lab.text)
+      end
+      local month_line_obj = Line()
+      month_line_obj:append(month_line, "leetcode_alt")
+
+      local row_labels = { "S ", "M ", "T ", "W ", "T ", "F ", "S " }
       self.calendar_lines = {}
       for r = 1, 7 do
-        self.calendar_lines[r] = Line()
-      end
-      for w = 0, weeks - 1 do
-        for r = 1, 7 do
+        local line = Line()
+        line:append(row_labels[r], "leetcode_alt")
+        for w = 0, weeks - 1 do
           local ts = start_ts + (w * 7 + (r - 1)) * 86400
           local d = os.date("*t", ts)
           local key = string.format("%04d-%02d-%02d", d.year, d.month, d.day)
           local count = counts[key] or 0
-          self.calendar_lines[r]:append(NuiText("◼", square_hl(count, max_count)))
+          line:append(NuiText(cell, square_hl(count, max_count)))
         end
+        self.calendar_lines[r] = line
       end
       self:handle_submissions()
+      -- 显示顺序：年份范围、月份、7 行方格、底部统计
+      self:append(range_line):endl()
+      self:append(month_line_obj):endl()
       for _, line in ipairs(self.calendar_lines) do
         self:append(line):endl()
       end
       _Lc_state.menu:draw()
+      _ = grid_width
     end
   end
   if ok_solved and ok_cal then
