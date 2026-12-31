@@ -11,7 +11,7 @@ return {
 
     -- Neovim 基础配色方案（可选 tokyonight-night / tokyonight-storm /
     -- tokyonight-moon / tokyonight-day / catppuccin-mocha 等）
-    colorscheme = "tokyonight-night",
+    colorscheme = "tokyonight-moon",
 
     -- 透明背景："auto" 在 kitty 下透明；也可以写 true / false
     transparent = "auto",
