@@ -113,11 +113,35 @@ return {
       if not leetcode._arkvim_cookie_wrapped then
         leetcode._arkvim_cookie_wrapped = true
 
+        -- 从 arkvim 启动页（Snacks dashboard）按 :Leet 时，启动页是未列出的 buffer，
+        -- 插件会误判为独立模式：在同一窗口 enew 覆盖启动页，导致 :q 直接退出 nvim。
+        -- 这里强制走 non_standalone 流程，在新 tab 打开 Leet、保留启动页，
+        -- 退出 Leet 关闭该 tab 后自然回到 arkvim 主页面；只有主页面上的 :q/:qall 才退出 nvim。
+        local function is_home_page()
+          local buf = vim.api.nvim_get_current_buf()
+          local ft = vim.bo[buf].filetype
+          return ft == "snacks_dashboard" or vim.b[buf].snacks_main == true
+        end
+
         -- 首次启动 / 独立模式 / :Leet exit 后再次进入都会走这里
         local orig_start = leetcode.start
-        leetcode.start = function(...)
+        leetcode.start = function(on_vimenter)
           sync_cookie()
-          return orig_start(...)
+          if on_vimenter or not is_home_page() then
+            return orig_start(on_vimenter)
+          end
+
+          local orig_should_skip = leetcode.should_skip
+          leetcode.should_skip = function()
+            leetcode.should_skip = orig_should_skip
+            return false, false
+          end
+          local ok, res = pcall(orig_start, on_vimenter)
+          leetcode.should_skip = orig_should_skip
+          if not ok then
+            error(res)
+          end
+          return res
         end
 
         -- 插件启动后 :Leet 命令由 cmd.exec 接管；无参数或 :Leet menu 时也刷新 Cookie

@@ -1554,7 +1554,6 @@ update_page_winbar = function(q, target_win)
       parts[#parts + 1] = "%#" .. hl .. "# " .. (it.label or "页面") .. " × %*"
     end
     local bar = " " .. table.concat(parts, " ")
-      .. " %=%#LeetCodePanelKey# <S-h>/<S-l> 切换  <leader>bd 关闭 %*"
     pcall(vim.api.nvim_set_option_value, "winbar", bar, { win = win })
   end
 end
@@ -2337,6 +2336,12 @@ buffer_keymaps = function(buf, q)
   map("<leader>bd", function()
     delete_current_page(q)
   end, "删除当前页面")
+  map("<leader>?", function()
+    local ok, wk = pcall(require, "which-key")
+    if ok then
+      wk.show({ global = false })
+    end
+  end, "LeetCode 快捷键提示")
   map("<leader>-", function()
     vim.cmd("belowright split")
   end, "水平分屏")
