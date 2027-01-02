@@ -1,5 +1,5 @@
 -- ARKVIM 主题 / 启动页 / 图像设置
--- 主题色板来自 ~/.config/nvim/themes/<name>，由 settings.lua 选择，
+-- 主题色板来自 ~/.config/nvim/themes/<name>，由 config.lua 选择，
 -- 不再读取 ~/.config/cava。
 local terminal = require("arkvim.terminal")
 local theme = require("arkvim.theme")
@@ -78,6 +78,8 @@ return {
         enabled = true,
         -- 普通模式和插入模式都不渲染数学公式，保持 LaTeX 源码可编辑
         math = { enabled = false },
+        -- 视频交给外部 mpv，不要被 static image viewer 接管
+        formats = { "png", "jpg", "jpeg", "gif", "bmp", "webp", "tiff", "heic", "avif", "pdf", "icns" },
       })
       opts.dashboard = vim.tbl_deep_extend("force", opts.dashboard or {}, {
         sections = {

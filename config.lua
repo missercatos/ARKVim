@@ -1,4 +1,4 @@
--- ARKVIM 用户基础配置（改这里即可，不用翻多个 Lua 文件）
+-- ARKVIM 用户配置（主题 / 编辑器 / 格式化都在这里改）
 --
 -- 修改后重启 Neovim 生效。
 return {
@@ -59,10 +59,7 @@ return {
 
   -- 格式化策略
   format = {
-    -- "quit"：普通 :w 不格式化，仅 :wq/:x/:wqa/:xa/ZZ 时自动格式化（并保留手动 <leader>cf）
-    -- "always"：每次保存都格式化
-    -- "off"：只在手动 <leader>cf 时格式化
-    mode = "quit",
+    -- 自动格式化已关闭；手动格式化快捷键 <leader>cf
     timeout_ms = 10000,
   },
 }

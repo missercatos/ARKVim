@@ -2,7 +2,7 @@
   ARKVim 启动页艺术字（Windows / PowerShell 版）
 
   与 header.sh 等效：渲染带渐变色的 ARKVIM ASCII 艺术字。
-  色板来自 ~/.config/nvim/themes/<name>（由 settings.lua 传入路径）。
+  色板来自 ~/.config/nvim/themes/<name>（由 config.lua 传入路径）。
 #>
 
 $ErrorActionPreference = 'SilentlyContinue'

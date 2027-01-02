@@ -4,18 +4,23 @@ return {
     "folke/which-key.nvim",
     optional = true,
     opts = {
-      -- LeetCode 缓冲区里只显示 LeetCode 自己的 buffer-local 按键，
-      -- 避免外部编辑器/ LazyVim 的 space 菜单混进来。
+      -- LeetCode / Runoob 缓冲区只展示自己的 buffer-local 按键，
+      -- 但始终保留 <leader>? 提示入口，避免过滤后没有任何 <Space> 前缀映射，
+      -- 导致按 Space 退化成普通模式向右移动。
       filter = function(mapping)
         local buf = vim.api.nvim_get_current_buf()
-        local ok, extra = pcall(require, "arkvim.leetcode_extra")
-        if ok and extra.is_leetcode_buffer() then
-          return mapping.buffer ~= nil and mapping.buffer == buf
+        local local_only = vim.b[buf].runoob_buffer == true
+        if not local_only then
+          local ok, extra = pcall(require, "arkvim.leetcode_extra")
+          if ok then
+            local ok2, res = pcall(extra.is_leetcode_buffer)
+            local_only = ok2 and res == true
+          end
         end
-        -- Runoob 阅读器 / 书架缓冲区内只显示自己的 buffer-local 按键，
-        -- 避免 LazyVim/普通编辑器的 space 菜单混进来。
-        if vim.b[buf].runoob_buffer then
-          return mapping.buffer ~= nil and mapping.buffer == buf
+        if local_only then
+          return (mapping.buffer ~= nil and mapping.buffer == buf)
+            or mapping.desc == "Buffer Keymaps (which-key)"
+            or mapping.lhs == "<leader>?"
         end
         return true
       end,

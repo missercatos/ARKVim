@@ -1,5 +1,5 @@
 -- theme-mode.lua
--- Color theme: 由 settings.lua 的 theme.colorscheme / theme.palette 决定
+-- Color theme: 由 config.lua 的 theme.colorscheme / theme.palette 决定
 -- Light / Dark:  跟随系统当前模式（dms theme getMode），可用 theme.follow_system = false 关闭
 -- 深色模式 = 当前配色不变；浅色模式 = 同一配色，但背景整体白色化、字体深色化。
 local M = {}

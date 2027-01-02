@@ -1,4 +1,4 @@
--- arkvim/settings.lua — 加载根目录 settings.lua 并与默认值合并
+-- arkvim/settings.lua — 加载根目录 config.lua 并与默认值合并
 
 local M = {}
 
@@ -44,19 +44,23 @@ local defaults = {
 local cached ---@type table?
 
 local function load_user()
-  local path = vim.fn.stdpath("config") .. "/settings.lua"
+  local path = vim.fn.stdpath("config") .. "/config.lua"
+  if vim.fn.filereadable(path) == 0 then
+    -- 兼容旧文件名 settings.lua
+    path = vim.fn.stdpath("config") .. "/settings.lua"
+  end
   local chunk, err = loadfile(path)
   if not chunk then
-    vim.notify("settings.lua 语法错误，已回退默认配置: " .. tostring(err), vim.log.levels.ERROR, { title = "ARKVIM" })
+    vim.notify("config.lua 语法错误，已回退默认配置: " .. tostring(err), vim.log.levels.ERROR, { title = "ARKVIM" })
     return {}
   end
   local ok, data = pcall(chunk)
   if not ok then
-    vim.notify("settings.lua 加载失败: " .. tostring(data), vim.log.levels.ERROR, { title = "ARKVIM" })
+    vim.notify("config.lua 加载失败: " .. tostring(data), vim.log.levels.ERROR, { title = "ARKVIM" })
     return {}
   end
   if type(data) ~= "table" then
-    vim.notify("settings.lua 必须 return 一个 Lua table", vim.log.levels.ERROR, { title = "ARKVIM" })
+    vim.notify("config.lua 必须 return 一个 Lua table", vim.log.levels.ERROR, { title = "ARKVIM" })
     return {}
   end
   return data

@@ -18,7 +18,11 @@ return {
   {
     -- live color display for CSS/HTML (hex, rgb/hsl, tailwind)
     "NvChad/nvim-colorizer.lua",
-    event = "VeryLazy",
+    ft = {
+      "css", "scss", "sass", "less", "html", "htmldjango",
+      "javascript", "typescript", "javascriptreact", "typescriptreact",
+      "vue", "svelte", "python",
+    },
     opts = {
       filetypes = {
         "css", "scss", "sass", "less", "html", "htmldjango",

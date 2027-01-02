@@ -1,13 +1,31 @@
 -- oil.nvim: edit the filesystem like a normal buffer (vim-vinegar style)
 -- Tree explorer (<space>e) stays as Snacks explorer; oil is a fast overlay/manager.
+local start_in_dir = vim.fn.argc(-1) > 0 and vim.fn.isdirectory(vim.fn.argv(0)) == 1
+
 return {
   {
     "stevearc/oil.nvim",
-    -- 不声明 mini.icons 依赖：oil 内部是 pcall(require, "mini.icons") 按需加载，
-    -- 声明依赖会让 mini.icons 在启动时就加载（~2ms）。
-    -- oil must be available to take over directory buffers (`nvim .`, `:e dir`)
-    -- oil.nvim upstream explicitly advises against lazy loading
-    lazy = false,
+    -- 普通启动不加载；只有启动参数本身就是目录时才随启动加载
+    lazy = not start_in_dir,
+    cmd = { "Oil" },
+    init = function()
+      -- 普通启动/编辑文件时不加载 oil；只有真正打开目录时才加载
+      vim.api.nvim_create_autocmd("BufEnter", {
+        callback = function(args)
+          local name = vim.api.nvim_buf_get_name(args.buf)
+          if name ~= "" and vim.fn.isdirectory(name) == 1 then
+            require("lazy").load({ plugins = { "oil.nvim" } })
+            vim.schedule(function()
+              if vim.api.nvim_buf_is_valid(args.buf) then
+                vim.api.nvim_buf_call(args.buf, function()
+                  pcall(vim.cmd, "edit")
+                end)
+              end
+            end)
+          end
+        end,
+      })
+    end,
     keys = {
       {
         "<leader>o",

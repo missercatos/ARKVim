@@ -18,19 +18,36 @@ return {
     },
   },
 
-  -- markdown-preview.nvim: browser preview (lazy: only on markdown buffers)
+  -- markdown-preview.nvim: 预览优先交给内置浏览器 terminal-browser.nvim
   {
     "iamcco/markdown-preview.nvim",
     ft = "markdown",
+    dependencies = { "nmannaii/terminal-browser.nvim" },
     build = function() vim.fn["mkdp#util#install"]() end,
     keys = {
-      { "<leader>cp", "<cmd>MarkdownPreviewToggle<CR>", desc = "Markdown Preview" },
+      {
+        "<leader>cp",
+        ft = "markdown",
+        function()
+          local ok, integ = pcall(require, "terminal-browser.integrations.markdown_preview")
+          if ok then
+            integ.toggle()
+          else
+            vim.cmd("MarkdownPreviewToggle")
+          end
+        end,
+        desc = "Markdown Preview (内置浏览器)",
+      },
     },
     config = function()
       vim.g.mkdp_auto_start = false
       vim.g.mkdp_auto_close = true
       vim.g.mkdp_refresh_slow = false
       vim.g.mkdp_browser = ""
+      local ok, integ = pcall(require, "terminal-browser.integrations.markdown_preview")
+      if ok and vim.fn.executable("terminal-browser") == 1 then
+        pcall(integ.setup)
+      end
     end,
   },
 

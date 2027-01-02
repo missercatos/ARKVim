@@ -266,7 +266,7 @@ function M.rich()
 end
 
 -- 光标 / 拖影 / 粒子颜色统一入口。
--- 优先使用 settings.lua 里的 theme.cursor_color / cursor_text_color；
+-- 优先使用 config.lua 里的 theme.cursor_color / cursor_text_color；
 -- 值为 "auto" 时从 kitty 配置读取，读不到则用兜底值。
 local theme_cfg = require("arkvim.settings").get().theme or {}
 

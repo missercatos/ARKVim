@@ -36,17 +36,7 @@ return {
     "saghen/blink.cmp",
     optional = true,
     init = function()
-      -- 预加载补全引擎：避免第一次进入 insert 后才开始加载，
-      -- 导致刚输入几个字符时补全菜单还没就绪。
-      vim.api.nvim_create_autocmd("User", {
-        pattern = "VeryLazy",
-        once = true,
-        callback = function()
-          pcall(function()
-            require("lazy").load({ plugins = { "blink.cmp" } })
-          end)
-        end,
-      })
+      -- 仅注册状态重置 autocmd；blink 仍由 LazyVim 在 InsertEnter/CmdlineEnter 冷启动
       -- 离开插入模式 / 输入内容 / 菜单关闭时退出 j/k 导航模式
       local grp = vim.api.nvim_create_augroup("arkvim_blink_nav", { clear = true })
       vim.api.nvim_create_autocmd({ "TextChangedI", "CursorMovedI", "InsertLeave" }, {

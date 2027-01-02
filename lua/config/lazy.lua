@@ -19,7 +19,7 @@ local spec = {
   {
     "LazyVim/LazyVim",
     opts = {
-      -- 配色方案由 ~/.config/nvim/settings.lua 的 theme.colorscheme 决定
+      -- 配色方案由 ~/.config/nvim/config.lua 的 theme.colorscheme 决定
       colorscheme = function()
         require("arkvim.theme").apply_colorscheme()
       end,
@@ -65,6 +65,8 @@ require("arkvim.bracket_cursor").setup()
 require("arkvim.variable_colors").setup()
 -- LaTeX：tex 文件里的编译键、保存自动编译、右侧内嵌 PDF 预览
 require("arkvim.latex").setup()
+-- 音频/视频：打开时自动交给外部 mpv 播放
+require("arkvim.player").setup()
 
 -- 仅注册键位的模块延迟到 VeryLazy，省启动时间（VeryLazy 紧随启动后触发）
 vim.api.nvim_create_autocmd("User", {
@@ -78,9 +80,8 @@ vim.api.nvim_create_autocmd("User", {
     require("arkvim.modules").setup()
     require("arkvim.api").setup()
     require("arkvim.git").setup()
-    -- 光标拖影：终端自带拖影就不启动，否则自动开启；:ArkTrail 手动控制
+    -- 光标拖影仅注册命令和键位，不再自动加载插件；用 :ArkTrail on / <leader>us 手动开启
     require("arkvim.smear").setup()
-    require("arkvim.smear").auto_start()
     -- 目录跳转：<leader>pu 上一级 / <leader>pE 进入项目 / <leader>pw 回工作区 / :ArkCd
     require("arkvim.dirs").setup()
     -- 调试：<leader>dR 调试整个项目 / :ArkDebug（补 Kotlin 等缺失的 DAP 配置）

@@ -2276,6 +2276,25 @@ end
 -- 题目增强入口
 ---------------------------------------------------------------------------
 
+local function format_code_buffer(buf)
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then return false end
+  pcall(function() require("lazy").load({ plugins = { "conform.nvim" } }) end)
+  local ok, conform = pcall(require, "conform")
+  if ok and type(conform.format) == "function" then
+    local done = pcall(conform.format, {
+      bufnr = buf,
+      async = false,
+      timeout_ms = 3000,
+      lsp_format = "fallback",
+    })
+    if done then return true end
+  end
+  if type(LazyVim) == "table" and LazyVim.format then
+    return pcall(LazyVim.format, { force = true, buf = buf })
+  end
+  return false
+end
+
 buffer_keymaps = function(buf, q)
   if not (buf and vim.api.nvim_buf_is_valid(buf)) then
     return
@@ -2336,6 +2355,12 @@ buffer_keymaps = function(buf, q)
   map("<leader>bd", function()
     delete_current_page(q)
   end, "删除当前页面")
+  map("<leader>cf", function()
+    local target = (q and q.bufnr) or buf
+    if target and vim.api.nvim_buf_is_valid(target) then
+      format_code_buffer(target)
+    end
+  end, "格式化 LeetCode 代码")
   map("<leader>?", function()
     local ok, wk = pcall(require, "which-key")
     if ok then
@@ -2378,6 +2403,7 @@ buffer_keymaps = function(buf, q)
         wk.add({
           { "<leader>f", group = "leetcode", buffer = buf },
           { "<leader>b", group = "leetcode页面", buffer = buf },
+          { "<leader>c", group = "leetcode代码", buffer = buf },
         })
       end)
     end
@@ -2445,6 +2471,16 @@ function M.attach_code_buffer(buf, q)
         pcall(vim.api.nvim_set_option_value, "filetype", l.ft, { buf = buf })
       end
     end
+  end
+  if not vim.b[buf].arkvim_leet_format_hook then
+    vim.b[buf].arkvim_leet_format_hook = true
+    vim.api.nvim_create_autocmd("BufWritePre", {
+      group = vim.api.nvim_create_augroup("arkvim_leet_format_" .. buf, { clear = true }),
+      buffer = buf,
+      callback = function()
+        format_code_buffer(buf)
+      end,
+    })
   end
   M.update_winbar(q)
   if update_page_winbar then

@@ -1,32 +1,32 @@
--- 工具可用性过滤：本机没装的 linter/formatter 不再在保存时弹通知。
---
--- 具体实现在 arkvim/lint.lua 和 arkvim/format.lua；它们在 VeryLazy 后运行，
--- 此时 LazyVim/语言插件的 linters_by_ft、formatters_by_ft 已经合并完成。
+-- 过滤未安装的 formatter/linter 警告：等对应插件真正加载后再执行，不提前 require 它们。
+local function on_plugin_load(name, fn)
+  vim.api.nvim_create_autocmd("User", {
+    pattern = "LazyLoad",
+    callback = function(ev)
+      if ev.data == name then
+        fn()
+      end
+    end,
+  })
+end
+
 return {
   {
     "mfussenegger/nvim-lint",
     optional = true,
     init = function()
-      vim.api.nvim_create_autocmd("User", {
-        pattern = "VeryLazy",
-        once = true,
-        callback = function()
-          require("arkvim.lint").filter_missing()
-        end,
-      })
+      on_plugin_load("nvim-lint", function()
+        require("arkvim.lint").filter_missing()
+      end)
     end,
   },
   {
     "stevearc/conform.nvim",
     optional = true,
     init = function()
-      vim.api.nvim_create_autocmd("User", {
-        pattern = "VeryLazy",
-        once = true,
-        callback = function()
-          require("arkvim.format").filter_missing()
-        end,
-      })
+      on_plugin_load("conform.nvim", function()
+        require("arkvim.format").filter_missing()
+      end)
     end,
   },
 }

@@ -1,7 +1,8 @@
 return {
   {
     "artemave/workspace-diagnostics.nvim",
-    event = "VeryLazy",
+    lazy = true,
+    event = "LspAttach",
     opts = {},
   },
 }

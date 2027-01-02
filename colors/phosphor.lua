@@ -1,5 +1,5 @@
 -- Phosphor: 荧光纯绿色电子/CRT 风格配色
--- 在 settings.lua 中设置 colorscheme = "phosphor"（可配合 palette = "phosphor"）
+-- 在 config.lua 中设置 colorscheme = "phosphor"（可配合 palette = "phosphor"）
 
 vim.cmd("hi clear")
 if vim.fn.exists("syntax_on") == 1 then

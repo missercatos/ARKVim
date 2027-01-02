@@ -2,7 +2,7 @@
 -- 记录启动目录：无当前文件时终端/新文件以此为准
 vim.g.arkvim_initial_cwd = vim.fn.getcwd()
 -- Default options that are always set: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/options.lua
--- 用户可调的基础选项统一放在 ~/.config/nvim/settings.lua。
+-- 用户可调的基础选项统一放在 ~/.config/nvim/config.lua。
 
 local editor = require("arkvim.settings").get().editor or {}
 
